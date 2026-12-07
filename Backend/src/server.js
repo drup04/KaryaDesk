@@ -10,7 +10,7 @@ const frontendDist = process.env.FRONTEND_DIST || path.join(projectRoot, 'Fronte
 const db = await createDatabase();
 const app = createApp(db, { frontendDist });
 const port = Number(process.env.PORT ?? 4000);
-const host = process.env.HOST ?? '127.0.0.1';
+const host = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
 
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error('PORT must be an integer between 1 and 65535.');

@@ -13,6 +13,7 @@ export function createDatabase(uri = process.env.MONGODB_URI) {
   if (uri?.startsWith('sqlite:')) return createSqliteFileDatabase(uri);
   if (!uri) throw new Error('MONGODB_URI must be configured before starting the API.');
   return connectMongoDatabase(uri).catch((error) => {
+    if (process.env.NODE_ENV === 'production') throw error;
     console.warn(`MongoDB unavailable; using the local SQLite fallback: ${error.message}`);
     return createSqliteFileDatabase(
       `sqlite:${process.env.LEGACY_SQLITE_PATH || './data/karyadesk.sqlite'}`,

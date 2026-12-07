@@ -53,6 +53,17 @@ test('health is public while application data requires an authenticated session'
   assert.equal(unauthorized.status, 401);
 });
 
+test('MongoDB connection errors are not hidden by SQLite fallback in production', async () => {
+  const previousNodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    await assert.rejects(createDatabase('invalid://mongodb-uri'));
+  } finally {
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+  }
+});
+
 test('public registration makes the first user owner and later users viewers', async () => {
   const registrationDb = await createDatabase(':memory:');
   const registrationApp = createApp(registrationDb, { logging: false });

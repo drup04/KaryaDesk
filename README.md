@@ -11,12 +11,11 @@ KaryaDesk is a locally hosted business-operations workspace with a React fronten
 
 ## Install and initialize
 
-Install the backend dependencies, create its local environment file, and configure the Atlas connection:
+From the repository root, install the root tools and both applications' dependencies, create the backend environment file, and configure the Atlas connection:
 
 ```powershell
-Set-Location .\Backend
 npm install
-Copy-Item .env.example .env
+Copy-Item .\Backend\.env.example .\Backend\.env
 ```
 
 Create a MongoDB Atlas cluster and database user, allow your backend host in Atlas Network Access, then set `MONGODB_URI` in `Backend/.env` to the connection string Atlas provides. Keep the URI private; never commit `.env` or paste credentials into source code. The database name defaults to `karyadesk` and can be changed with `MONGODB_DATABASE`.
@@ -32,27 +31,19 @@ npm run migrate-sqlite
 
 The migration reads `Backend/data/karyadesk.sqlite` and refuses to write if the Atlas destination already contains data. Set `LEGACY_SQLITE_PATH` in `.env` if the source database is elsewhere.
 
-Install frontend dependencies in another terminal:
-
-```powershell
-Set-Location .\Frontend
-npm install
-```
-
 ## Run locally
 
-Start the API from the `Backend` folder:
+Start the backend and Vite frontend together from the repository root:
 
 ```powershell
-Set-Location .\Backend
 npm run dev
 ```
 
-Start Vite from the `Frontend` folder:
+Vite runs at `http://localhost:5173` and proxies API requests to the backend at `http://127.0.0.1:4000`. To run only one side, use either command from the repository root:
 
 ```powershell
-Set-Location .\Frontend
-npm run dev
+npm run dev:backend
+npm run dev:frontend
 ```
 
 Open [http://localhost:5173](http://localhost:5173) and create an account or sign in. Vite proxies `/api` requests to `http://127.0.0.1:4000`.
@@ -102,22 +93,34 @@ Owners and admins can use **Privacy & Data Info → Clear all workspace records*
 
 ## Production build
 
-Build the frontend:
+From the repository root, build the frontend and start the combined production service:
 
 ```powershell
-Set-Location .\Frontend
 npm run build
-```
-
-Then start the API in production mode from the backend folder:
-
-```powershell
-Set-Location .\Backend
-$env:NODE_ENV = 'production'
 npm start
 ```
 
-If `Frontend/dist` exists, the API serves the compiled frontend. Open [http://127.0.0.1:4000](http://127.0.0.1:4000). The default bind address is loopback; keep it that way for local use.
+If `Frontend/dist` exists, the API serves the compiled frontend. Open [http://127.0.0.1:4000](http://127.0.0.1:4000). Without `HOST`, the default bind address is loopback in development and `0.0.0.0` in production.
+
+### One-service Render setup
+
+Create one **Web Service** from the repository with the root directory left blank:
+
+- **Build Command:** `npm install && npm run build`
+- **Start Command:** `npm start`
+
+The root `npm install` also installs backend dependencies and the frontend build dependencies. Set these variables in the Render dashboard; do not commit a `.env` file:
+
+| Variable | Value |
+|---|---|
+| `NODE_ENV` | `production` |
+| `HOST` | `0.0.0.0` |
+| `MONGODB_URI` | Your private MongoDB Atlas connection string |
+| `MONGODB_DATABASE` | `karyadesk` (or your chosen database name) |
+| `CORS_ORIGINS` | `https://<your-service>.onrender.com` (include any custom domain origins) |
+| `COOKIE_SECURE` | `true` |
+
+Leave `PORT` unset so Render can provide it. The backend serves `Frontend/dist` from the repository root after the build. In production, a failed Atlas connection now stops the service instead of falling back to non-persistent local SQLite. Keep Atlas network access limited to the Render service's outbound IPs where your Render plan supports static egress.
 
 ## Configuration
 
@@ -126,7 +129,7 @@ Copy `Backend/.env.example` to `Backend/.env`. The API loads that file when star
 | Variable | Default | Description |
 |---|---|---|
 | `NODE_ENV` | `development` | Runtime environment |
-| `HOST` | `127.0.0.1` | API bind address; keep loopback for local use |
+| `HOST` | `127.0.0.1` (development), `0.0.0.0` (production) | API bind address; explicitly set `0.0.0.0` on Render |
 | `PORT` | `4000` | API port |
 | `MONGODB_URI` | unset | Private MongoDB Atlas connection string; required to start the API |
 | `MONGODB_DATABASE` | `karyadesk` | Atlas database name |

@@ -1,0 +1,22 @@
+{
+  "name": "karyadesk",
+  "private": true,
+  "version": "1.0.0",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "postinstall": "npm install --prefix Backend && npm install --include=dev --prefix Frontend",
+    "dev": "concurrently --kill-others --names backend,frontend \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "npm --prefix Backend run dev",
+    "dev:frontend": "npm --prefix Frontend run dev",
+    "build": "npm run build --prefix Frontend",
+    "start": "cross-env NODE_ENV=production npm --prefix Backend start"
+  },
+  "dependencies": {
+    "cross-env": "^7.0.3"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}
