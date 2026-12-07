@@ -53,6 +53,25 @@ test('health is public while application data requires an authenticated session'
   assert.equal(unauthorized.status, 401);
 });
 
+test('same-origin mutations work behind Render HTTPS proxy without allowing other origins', async () => {
+  const renderApp = createApp(db, {
+    corsOrigins: 'http://localhost:5173',
+    logging: false,
+  });
+
+  const sameOrigin = await request(renderApp).post('/api/v1/auth/logout')
+    .set('Host', 'karyadesk-5.onrender.com')
+    .set('Origin', 'https://karyadesk-5.onrender.com')
+    .set('X-Forwarded-Proto', 'https');
+  assert.equal(sameOrigin.status, 200);
+
+  const otherOrigin = await request(renderApp).post('/api/v1/auth/logout')
+    .set('Host', 'karyadesk-5.onrender.com')
+    .set('Origin', 'https://untrusted.example')
+    .set('X-Forwarded-Proto', 'https');
+  assert.equal(otherOrigin.status, 403);
+});
+
 test('MongoDB connection errors are not hidden by SQLite fallback in production', async () => {
   const previousNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = 'production';
@@ -747,6 +766,8 @@ test('expense records can be created and removed with validation', async () => {
     .set('Origin', 'http://localhost:5173')
     .set('Access-Control-Request-Method', 'DELETE');
   assert.equal(preflight.status, 204);
+  assert.equal(preflight.headers['access-control-allow-origin'], 'http://localhost:5173');
+  assert.equal(preflight.headers['access-control-allow-credentials'], 'true');
   assert.match(preflight.headers['access-control-allow-methods'], /DELETE/);
 
   const created = await ownerAgent.post('/api/v1/expenses').send({

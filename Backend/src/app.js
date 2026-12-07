@@ -481,6 +481,7 @@ function getRequestId(req) {
 
 export function createApp(db, options = {}) {
   const app = express();
+  app.set('trust proxy', 1);
   const demoResetEnabled = options.enableDemoReset ?? process.env.ENABLE_DEMO_RESET === 'true';
   const origins = (options.corsOrigins ?? process.env.CORS_ORIGINS
     ?? 'http://localhost:5173,http://127.0.0.1:5173')
@@ -511,6 +512,7 @@ export function createApp(db, options = {}) {
       if (!origin || origins.includes(origin)) return callback(null, true);
       return callback(null, false);
     },
+    credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type'],
   }));

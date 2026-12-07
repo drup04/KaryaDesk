@@ -117,10 +117,12 @@ The root `npm install` also installs backend dependencies and the frontend build
 | `HOST` | `0.0.0.0` |
 | `MONGODB_URI` | Your private MongoDB Atlas connection string |
 | `MONGODB_DATABASE` | `karyadesk` (or your chosen database name) |
-| `CORS_ORIGINS` | `https://<your-service>.onrender.com` (include any custom domain origins) |
+| `CORS_ORIGINS` | `https://karyadesk-5.onrender.com` (include any custom domain origins) |
 | `COOKIE_SECURE` | `true` |
 
 Leave `PORT` unset so Render can provide it. The backend serves `Frontend/dist` from the repository root after the build. In production, a failed Atlas connection now stops the service instead of falling back to non-persistent local SQLite. Keep Atlas network access limited to the Render service's outbound IPs where your Render plan supports static egress.
+
+Set `CORS_ORIGINS` to the exact public origin, without a path or trailing slash (for example, `https://karyadesk-5.onrender.com`). Add custom frontend domains as comma-separated origins. The API trusts Render's single proxy hop to read the original HTTPS scheme; credentialed cross-origin requests still require an explicit origin in `CORS_ORIGINS`.
 
 ## Configuration
 
@@ -134,7 +136,7 @@ Copy `Backend/.env.example` to `Backend/.env`. The API loads that file when star
 | `MONGODB_URI` | unset | Private MongoDB Atlas connection string; required to start the API |
 | `MONGODB_DATABASE` | `karyadesk` | Atlas database name |
 | `LEGACY_SQLITE_PATH` | `./data/karyadesk.sqlite` | Optional SQLite source path for `npm run migrate-sqlite` |
-| `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed browser origins |
+| `CORS_ORIGINS` | `http://localhost:5173,http://127.0.0.1:5173` | Comma-separated allowed browser origins |
 | `API_RATE_LIMIT` | `120` | General API request limit per minute |
 | `COOKIE_SECURE` | `false` | Set `true` only when served over HTTPS |
 | `ENABLE_DEMO_RESET` | `false` | Enables the owner-only demo reset route |
