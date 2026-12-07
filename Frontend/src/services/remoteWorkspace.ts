@@ -54,6 +54,7 @@ export async function initializeRemoteWorkspace(): Promise<void> {
   for (const [collection, key] of Object.entries(STORAGE_KEYS) as Array<[keyof RemoteWorkspace, string]>) {
     window.localStorage.setItem(key, JSON.stringify(result.workspace[collection]));
   }
+  window.dispatchEvent(new Event('karyadesk-workspace-reloaded'));
 }
 
 function readLocalWorkspace(): RemoteWorkspace {

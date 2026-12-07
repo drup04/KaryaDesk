@@ -339,6 +339,23 @@ button {
   gap: 5px;
 }
 
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-6);
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface);
+  color: var(--muted);
+  text-align: center;
+}
+
+.empty-state strong {
+  color: var(--ink-secondary);
+}
+
 /* Tables */
 .data-table-container {
   background-color: var(--surface);
@@ -499,6 +516,51 @@ button {
   background: var(--canvas);
 }
 
+.customer-portal {
+  min-height: 100vh;
+  padding: clamp(20px, 5vw, 56px);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  background: var(--canvas);
+}
+
+.customer-portal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  flex-wrap: wrap;
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.customer-portal-header h1 {
+  font-size: 30px;
+}
+
+.customer-portal-header p:not(.auth-eyebrow) {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.customer-portal-card {
+  max-width: 1100px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+}
+
+.customer-portal-card h2 {
+  margin-bottom: 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
 .auth-panel {
   width: min(100%, 460px);
   padding: clamp(24px, 5vw, 40px);
@@ -566,6 +628,17 @@ button {
 .auth-help {
   margin-top: 18px;
   font-size: 11px;
+}
+
+.auth-recovery {
+  padding: 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-alt);
+}
+
+.auth-recovery p {
+  margin-top: 6px;
 }
 
 .auth-error {

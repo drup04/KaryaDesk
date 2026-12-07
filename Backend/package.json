@@ -11,7 +11,8 @@
     "start": "tsx src/server.js",
     "test": "tsx --test src/app.test.js",
     "create-owner": "tsx src/create-owner.js",
-    "reset-password": "tsx src/reset-password.js"
+    "reset-password": "tsx src/reset-password.js",
+    "migrate-sqlite": "node src/migrate-sqlite-to-atlas.js"
   },
   "dependencies": {
     "better-sqlite3": "^12.2.0",
@@ -20,6 +21,7 @@
     "express": "^5.1.0",
     "express-rate-limit": "^8.1.0",
     "helmet": "^8.1.0",
+    "mongodb": "^7.10.0",
     "pino-http": "^10.5.0",
     "tsx": "^4.20.5",
     "zod": "^4.1.5"

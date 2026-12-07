@@ -4,24 +4,13 @@ import { scheduleWorkspaceSync } from './remoteWorkspace';
 
 const APPROVALS_STORAGE_KEY = 'karyadesk_approvals';
 
-export const INITIAL_APPROVALS: ApprovalItem[] = [
-  {
-    id: 'appr-1',
-    type: 'customer_email',
-    title: 'Payment Reminder: Invoice INV-26-1038 (34 Days Overdue)',
-    rationale: 'Invoice balance of ₹1,85,000 exceeded 30-day payment terms by 34 days.',
-    recipientName: 'Rajesh Patil (Purchase Head)',
-    recipientEmail: 'r.patil@modernautotech.co.in',
-    referenceRecord: 'INV-26-1038 / Modern Auto Tech',
-    amount: 185000,
-    draftSubject: 'Urgent: Payment Status for Outstanding Invoice INV-26-1038 — Sahyadri Precision Works',
-    draftBody: `Dear Mr. Rajesh Patil,\n\nWe hope this finds you well.\n\nThis is a polite follow-up regarding invoice INV-26-1038 for ₹1,85,000 (Precision Flange Bushing & Housing Spacers), which matured on 21st September 2026 and is currently 34 days past terms.\n\nPlease let us know if this payment has been scheduled in your upcoming weekly RTGS run, or if any reconciled ledger statement is required from our accounts desk.\n\nWarm regards,\nAccounts & Dispatch Team\nSahyadri Precision Works, Pune`,
-    status: 'pending',
-    createdAt: '2026-10-25 09:30:00',
-  },
-];
-
 let memoryApprovals: ApprovalItem[] | null = null;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('karyadesk-workspace-reloaded', () => {
+    memoryApprovals = null;
+  });
+}
 
 function isLocalStorageAvailable(): boolean {
   try {
@@ -39,8 +28,8 @@ function getStoredApprovals(): ApprovalItem[] {
   if (isLocalStorageAvailable()) {
     try {
       const raw = window.localStorage.getItem(APPROVALS_STORAGE_KEY);
-      if (raw) {
-        memoryApprovals = JSON.parse(raw);
+      if (raw !== null) {
+        memoryApprovals = JSON.parse(raw) as ApprovalItem[];
         return memoryApprovals!;
       }
     } catch (e) {
@@ -48,7 +37,7 @@ function getStoredApprovals(): ApprovalItem[] {
     }
   }
 
-  memoryApprovals = [...INITIAL_APPROVALS];
+  memoryApprovals = [];
   return memoryApprovals;
 }
 
@@ -125,7 +114,7 @@ export function updateApprovalItem(
   return updatedItem;
 }
 
-export function approveApprovalItem(id: string, actor: string = 'Rajesh Sharma (Owner)'): ApprovalItem | null {
+export function approveApprovalItem(id: string, actor: string = 'Workspace User'): ApprovalItem | null {
   const current = [...getStoredApprovals()];
   const index = current.findIndex((i) => i.id === id);
   if (index === -1) return null;
@@ -158,7 +147,7 @@ export function approveApprovalItem(id: string, actor: string = 'Rajesh Sharma (
 export function rejectApprovalItem(
   id: string,
   reason: string,
-  actor: string = 'Rajesh Sharma (Owner)'
+  actor: string = 'Workspace User'
 ): ApprovalItem | null {
   const current = [...getStoredApprovals()];
   const index = current.findIndex((i) => i.id === id);
@@ -190,7 +179,7 @@ export function rejectApprovalItem(
 
 export function simulateSendApprovalItem(
   id: string,
-  actor: string = 'Rajesh Sharma (Owner)'
+  actor: string = 'Workspace User'
 ): { success: boolean; item?: ApprovalItem; error?: string } {
   const current = [...getStoredApprovals()];
   const index = current.findIndex((i) => i.id === id);
@@ -229,5 +218,5 @@ export function simulateSendApprovalItem(
 }
 
 export function resetApprovals() {
-  saveApprovals([...INITIAL_APPROVALS]);
+  saveApprovals([]);
 }

@@ -1,6 +1,7 @@
 import React, { FormEvent, useEffect, useState } from 'react';
 import { apiRequest } from '../services/apiClient';
 import { SessionUser, UserRole } from '../types/auth';
+import { ConfirmModal } from '../components/common/ConfirmModal';
 
 interface TeamViewProps {
   currentUser: SessionUser;
@@ -23,6 +24,7 @@ export const TeamView: React.FC<TeamViewProps> = ({ currentUser }) => {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<SessionUser | null>(null);
 
   const availableRoles = currentUser.role === 'owner' ? ALL_ROLES : ADMIN_ROLES;
 
@@ -91,6 +93,23 @@ export const TeamView: React.FC<TeamViewProps> = ({ currentUser }) => {
     }
   };
 
+  const deleteAccount = async () => {
+    if (!deleteTarget) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest<{ status: string }>(`/users/${deleteTarget.id}`, { method: 'DELETE' });
+      setNotice(`Deleted account for ${deleteTarget.email}. Their active sessions were revoked.`);
+      setDeleteTarget(null);
+      await refreshUsers();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : 'Account could not be deleted.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="team-workspace">
       <header className="settings-header">
@@ -143,28 +162,37 @@ export const TeamView: React.FC<TeamViewProps> = ({ currentUser }) => {
             {users.map((item) => {
               const isSelf = item.id === currentUser.id;
               const isProtectedAccount = currentUser.role === 'admin' && ['owner', 'admin'].includes(item.role);
-              const canEdit = !isSelf && !isProtectedAccount;
+              const canManageAccess = !isSelf && !isProtectedAccount;
+              const canChangeRole = canManageAccess && !item.customerId;
               return (
                 <tr key={item.id}>
                   <td>{item.displayName}{isSelf ? ' (you)' : ''}</td>
                   <td>{item.email}</td>
                   <td>
-                    <select className="select-field" value={item.role} disabled={!canEdit}
-                      onChange={(event) => void updateUser(item, { role: event.target.value as UserRole })}>
-                      {availableRoles.map((itemRole) => <option key={itemRole} value={itemRole}>{itemRole}</option>)}
-                      {!availableRoles.includes(item.role) && <option value={item.role}>{item.role}</option>}
-                    </select>
+                    {item.customerId ? <span className="badge badge-neutral">Customer portal</span> : (
+                      <select className="select-field" value={item.role} disabled={!canChangeRole}
+                        onChange={(event) => void updateUser(item, { role: event.target.value as UserRole })}>
+                        {availableRoles.map((itemRole) => <option key={itemRole} value={itemRole}>{itemRole}</option>)}
+                        {!availableRoles.includes(item.role) && <option value={item.role}>{item.role}</option>}
+                      </select>
+                    )}
                   </td>
                   <td>{item.active ? 'Active' : 'Deactivated'}{item.mustChangePassword ? ' • Password change required' : ''}</td>
                   <td>
                     <div className="team-row-actions">
-                      <button type="button" className="btn-secondary" disabled={!canEdit}
+                      <button type="button" className="btn-secondary" disabled={!canManageAccess}
                         onClick={() => void updateUser(item, { active: !item.active })}>
                         {item.active ? 'Deactivate' : 'Reactivate'}
                       </button>
-                      {!isSelf && !isProtectedAccount && (
+                      {canManageAccess && (
                         <button type="button" className="btn-ghost" onClick={() => void resetPassword(item)}>
                           Reset password
+                        </button>
+                      )}
+                      {canManageAccess && (
+                        <button type="button" className="btn-ghost" style={{ color: 'var(--terracotta)' }}
+                          onClick={() => setDeleteTarget(item)}>
+                          Delete account
                         </button>
                       )}
                     </div>
@@ -179,6 +207,16 @@ export const TeamView: React.FC<TeamViewProps> = ({ currentUser }) => {
       <p className="auth-help">
         Roles: owner controls the workspace; admin manages staff; finance reviews financial and approval workflows; sales manages quotes and proposals; viewer has read-only access.
       </p>
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete account?"
+        message={`Permanently delete the sign-in for ${deleteTarget?.email ?? 'this user'}? Their active sessions will be revoked.`}
+        warningText="This cannot be undone. You cannot delete your own account, and an admin cannot delete an owner or admin account. Account deletion is recorded in the audit log."
+        confirmLabel={busy ? 'Deleting…' : 'Delete account'}
+        isDanger
+        onConfirm={() => void deleteAccount()}
+        onCancel={() => !busy && setDeleteTarget(null)}
+      />
     </div>
   );
 };

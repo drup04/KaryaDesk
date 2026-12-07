@@ -1,4 +1,21 @@
-import { Customer, Product, Invoice, Expense, Quotation, AuditEvent } from '../types/business';
+import { ApprovalItem, Customer, Product, Invoice, Expense, Quotation, AuditEvent } from '../types/business';
+
+export const INITIAL_APPROVALS: ApprovalItem[] = [
+  {
+    id: 'appr-1',
+    type: 'customer_email',
+    title: 'Payment Reminder: Invoice INV-26-1038 (34 Days Overdue)',
+    rationale: 'Invoice balance of ₹1,85,000 exceeded 30-day payment terms by 34 days.',
+    recipientName: 'Rajesh Patil (Purchase Head)',
+    recipientEmail: 'r.patil@modernautotech.co.in',
+    referenceRecord: 'INV-26-1038 / Modern Auto Tech',
+    amount: 185000,
+    draftSubject: 'Urgent: Payment Status for Outstanding Invoice INV-26-1038 — Sahyadri Precision Works',
+    draftBody: `Dear Mr. Rajesh Patil,\n\nWe hope this finds you well.\n\nThis is a polite follow-up regarding invoice INV-26-1038 for ₹1,85,000 (Precision Flange Bushing & Housing Spacers), which matured on 21st September 2026 and is currently 34 days past terms.\n\nPlease let us know if this payment has been scheduled in your upcoming weekly RTGS run, or if any reconciled ledger statement is required from our accounts desk.\n\nWarm regards,\nAccounts & Dispatch Team\nSahyadri Precision Works, Pune`,
+    status: 'pending',
+    createdAt: '2026-10-25 09:30:00',
+  },
+];
 
 export const INITIAL_CUSTOMERS: Customer[] = [
   {

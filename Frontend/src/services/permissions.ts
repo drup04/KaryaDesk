@@ -34,6 +34,10 @@ export function canManageQuotations(role: UserRole): boolean {
   return role === 'owner' || role === 'admin' || role === 'sales';
 }
 
+export function canManageCustomers(role: UserRole): boolean {
+  return role === 'owner' || role === 'admin';
+}
+
 export function canEditApprovalDraft(role: UserRole): boolean {
   return canReviewApprovals(role);
 }

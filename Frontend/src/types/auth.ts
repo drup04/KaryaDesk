@@ -5,6 +5,7 @@ export interface SessionUser {
   email: string;
   displayName: string;
   role: UserRole;
+  customerId?: string | null;
   active: boolean;
   mustChangePassword: boolean;
   createdAt: string;

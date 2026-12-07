@@ -1,10 +1,15 @@
 import { AuditEvent } from '../types/business';
-import { INITIAL_AUDIT_EVENTS } from '../data/seedData';
 import { scheduleWorkspaceSync } from './remoteWorkspace';
 
 const AUDIT_STORAGE_KEY = 'karyadesk_audit_events';
 
 let memoryEvents: AuditEvent[] | null = null;
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('karyadesk-workspace-reloaded', () => {
+    memoryEvents = null;
+  });
+}
 
 function isLocalStorageAvailable(): boolean {
   try {
@@ -22,8 +27,8 @@ function getStoredAuditEvents(): AuditEvent[] {
   if (isLocalStorageAvailable()) {
     try {
       const raw = window.localStorage.getItem(AUDIT_STORAGE_KEY);
-      if (raw) {
-        memoryEvents = JSON.parse(raw);
+      if (raw !== null) {
+        memoryEvents = JSON.parse(raw) as AuditEvent[];
         return memoryEvents!;
       }
     } catch (e) {
@@ -31,7 +36,7 @@ function getStoredAuditEvents(): AuditEvent[] {
     }
   }
 
-  memoryEvents = [...INITIAL_AUDIT_EVENTS];
+  memoryEvents = [];
   return memoryEvents;
 }
 
@@ -80,5 +85,5 @@ export function getAuditEvents(): AuditEvent[] {
 }
 
 export function resetAuditLog() {
-  saveAuditEvents([...INITIAL_AUDIT_EVENTS]);
+  saveAuditEvents([]);
 }

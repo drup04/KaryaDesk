@@ -13,8 +13,9 @@ import { TermsView } from './views/TermsView';
 import { NotFoundView } from './views/NotFoundView';
 import { AccountView } from './views/AccountView';
 import { TeamView } from './views/TeamView';
+import { CustomerPortalView } from './views/CustomerPortalView';
 import { SessionUser } from './types/auth';
-import { canAccessRoute, canCreateProposals, canEditApprovalDraft, canManageQuotations, canReviewApprovals } from './services/permissions';
+import { canAccessRoute, canCreateProposals, canEditApprovalDraft, canManageCustomers, canManageQuotations, canReviewApprovals } from './services/permissions';
 
 const VALID_ROUTES: AppRoute[] = [
   '/overview',
@@ -37,6 +38,10 @@ interface AppProps {
 }
 
 export const App: React.FC<AppProps> = ({ user, onLogout }) => {
+  if (user.customerId) {
+    return <CustomerPortalView user={user} onLogout={onLogout} />;
+  }
+
   const parseRouteFromLocation = (): { route: AppRoute; isValid: boolean } => {
     const hash = window.location.hash.replace(/^#/, '');
     const path = hash || window.location.pathname;
@@ -119,28 +124,43 @@ export const App: React.FC<AppProps> = ({ user, onLogout }) => {
           />
         );
       case '/finance':
-        return <FinanceView />;
+        return <FinanceView canManageRecords={user.role === 'owner' || user.role === 'admin' || user.role === 'finance'} />;
       case '/sales/quotations':
-        return <QuotationsView canCreate={canManageQuotations(user.role)} />;
+        return (
+          <QuotationsView
+            canCreate={canManageQuotations(user.role)}
+            canDelete={user.role === 'owner' || user.role === 'admin'}
+            canAddCustomer={user.role === 'owner' || user.role === 'admin'}
+            onNavigate={navigateTo}
+          />
+        );
       case '/receivables':
-        return <ReceivablesView onNavigate={navigateTo} canCreateProposals={canCreateProposals(user.role)} />;
+        return (
+          <ReceivablesView
+            onNavigate={navigateTo}
+            canCreateProposals={canCreateProposals(user.role)}
+            canRecordPayments={user.role === 'owner' || user.role === 'admin' || user.role === 'finance'}
+            canDeleteRecords={user.role === 'owner' || user.role === 'admin'}
+          />
+        );
       case '/customers':
-        return <CustomersView />;
+        return <CustomersView canManage={canManageCustomers(user.role)} />;
       case '/approvals':
         return (
           <ApprovalsView
             canEditDraft={canEditApprovalDraft(user.role)}
             canReview={canReviewApprovals(user.role)}
+            canDelete={user.role === 'owner' || user.role === 'admin'}
           />
         );
       case '/activity':
-        return <ActivityView />;
+        return <ActivityView canDelete={user.role === 'owner' || user.role === 'admin'} />;
       case '/team':
         return <TeamView currentUser={user} />;
       case '/account':
         return <AccountView user={user} />;
       case '/settings/privacy':
-        return <PrivacyView />;
+        return <PrivacyView canClearWorkspace={user.role === 'owner' || user.role === 'admin'} />;
       case '/terms':
         return <TermsView />;
       default:

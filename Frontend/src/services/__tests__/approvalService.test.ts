@@ -14,15 +14,25 @@ describe('Approval Service State Machine', () => {
     resetApprovals();
   });
 
-  it('initializes with default sample approval item', () => {
+  const createPendingApproval = () => addApprovalItems([{
+    type: 'customer_email',
+    title: 'Follow up: invoice test-1',
+    rationale: 'Invoice is overdue.',
+    recipientName: 'Test Customer',
+    recipientEmail: '',
+    referenceRecord: 'invoice test-1',
+    amount: 100,
+    draftSubject: 'Payment follow-up',
+    draftBody: 'Please confirm the payment status.',
+  }])[0];
+
+  it('starts with an empty approval queue', () => {
     const items = getApprovals();
-    expect(items.length).toBeGreaterThan(0);
-    expect(items[0].status).toBe('pending');
+    expect(items).toEqual([]);
   });
 
   it('prevents simulated send when item is still pending approval', () => {
-    const items = getApprovals();
-    const pendingItem = items[0];
+    const pendingItem = createPendingApproval();
     const result = simulateSendApprovalItem(pendingItem.id);
     
     expect(result.success).toBe(false);
@@ -30,8 +40,7 @@ describe('Approval Service State Machine', () => {
   });
 
   it('allows simulation only after explicit approval', () => {
-    const items = getApprovals();
-    const itemId = items[0].id;
+    const itemId = createPendingApproval().id;
 
     // Step 1: Explicit human approval
     const approved = approveApprovalItem(itemId, 'Owner');
@@ -44,8 +53,7 @@ describe('Approval Service State Machine', () => {
   });
 
   it('records rejection and stores the rejection notes', () => {
-    const items = getApprovals();
-    const itemId = items[0].id;
+    const itemId = createPendingApproval().id;
 
     const rejected = rejectApprovalItem(itemId, 'Customer requested 5-day grace period on phone call', 'Owner');
     expect(rejected?.status).toBe('rejected');
@@ -57,13 +65,13 @@ describe('Approval Service State Machine', () => {
     const newItems = addApprovalItems([
       {
         type: 'customer_email',
-        title: 'Follow up: INV-26-1041',
+        title: 'Follow up: invoice test-2',
         rationale: 'Overdue balance',
-        recipientName: 'Anand Kulkarni',
-        recipientEmail: 'kulkarni@deccan.in',
-        referenceRecord: 'INV-26-1041',
-        amount: 145000,
-        draftSubject: 'Reminder: INV-26-1041',
+        recipientName: 'Test Customer',
+        recipientEmail: '',
+        referenceRecord: 'invoice test-2',
+        amount: 100,
+        draftSubject: 'Payment follow-up',
         draftBody: 'Please clear balance.',
       },
     ]);

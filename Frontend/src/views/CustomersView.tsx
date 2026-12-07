@@ -1,17 +1,94 @@
-import React, { useState } from 'react';
+import React, { FormEvent, useState } from 'react';
 import { getCustomers, getInvoices, getQuotations } from '../services/businessData';
 import { formatRupees } from '../services/financeCalculations';
 import { Customer } from '../types/business';
 import { IconClose, IconSearch } from '../components/common/Icons';
+import { apiRequest } from '../services/apiClient';
+import { initializeRemoteWorkspace } from '../services/remoteWorkspace';
+import { ConfirmModal } from '../components/common/ConfirmModal';
 
-export const CustomersView: React.FC = () => {
-  const customers = getCustomers();
+export const CustomersView: React.FC<{ canManage: boolean }> = ({ canManage }) => {
+  const [customers, setCustomers] = useState(getCustomers());
   const invoices = getInvoices();
   const quotations = getQuotations();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'watch'>('all');
   const [activeCustomer, setActiveCustomer] = useState<Customer | null>(null);
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [companyName, setCompanyName] = useState('');
+  const [contactPerson, setContactPerson] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [city, setCity] = useState('');
+  const [gstin, setGstin] = useState('');
+  const [paymentTermsDays, setPaymentTermsDays] = useState(30);
+  const [portalPassword, setPortalPassword] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Customer | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const handleCreateCustomer = async (event: FormEvent) => {
+    event.preventDefault();
+    setFormError(null);
+    setIsSaving(true);
+    try {
+      await apiRequest<Customer>('/customers', {
+        method: 'POST',
+        body: JSON.stringify({
+          companyName,
+          contactPerson,
+          email,
+          phone,
+          city,
+          gstin,
+          paymentTermsDays,
+        }),
+      });
+      await initializeRemoteWorkspace();
+      setCustomers(getCustomers());
+      setIsFormOpen(false);
+      setCompanyName('');
+      setContactPerson('');
+      setEmail('');
+      setPhone('');
+      setCity('');
+      setGstin('');
+      setPaymentTermsDays(30);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Customer could not be added.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const createPortalAccess = async (customer: Customer) => {
+    setFormError(null);
+    setPortalPassword(null);
+    try {
+      const result = await apiRequest<{ temporaryPassword: string }>(`/customers/${customer.id}/portal-access`, {
+        method: 'POST',
+        body: '{}',
+      });
+      setPortalPassword(result.temporaryPassword);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Customer access could not be created.');
+    }
+  };
+
+  const deleteCustomer = async () => {
+    if (!deleteTarget) return;
+    setDeleteError(null);
+    try {
+      await apiRequest<{ status: string }>(`/customers/${deleteTarget.id}`, { method: 'DELETE' });
+      await initializeRemoteWorkspace();
+      setCustomers(getCustomers());
+      setDeleteTarget(null);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Customer could not be deleted.');
+    }
+  };
 
   const filteredCustomers = customers.filter((c) => {
     const matchesStatus = statusFilter === 'all' || c.status === statusFilter;
@@ -51,7 +128,30 @@ export const CustomersView: React.FC = () => {
           </p>
         </div>
 
+        {portalPassword && (
+          <div className="temporary-password" role="status">
+            <strong>Customer sign-in created — temporary password (shown once)</strong>
+            <code>{portalPassword}</code>
+            <span>Sign in on another device with the customer email. The customer must set a personal password first.</span>
+            <button type="button" className="btn-ghost" onClick={() => setPortalPassword(null)}>Dismiss</button>
+          </div>
+        )}
+        {formError && !isFormOpen && <p className="auth-error" role="alert">{formError}</p>}
+
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+          {canManage && (
+            <button type="button" className="btn-primary" onClick={() => {
+              setFormError(null);
+              setIsFormOpen(true);
+            }}>
+              + Add Customer
+            </button>
+          )}
+          {!canManage && (
+            <span style={{ color: 'var(--muted)', fontSize: '11px' }}>
+              Customer creation is limited to owners and admins.
+            </span>
+          )}
           <div style={{ position: 'relative', width: '240px' }}>
             <input
               type="text"
@@ -67,6 +167,42 @@ export const CustomersView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {isFormOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="new-customer-title"
+          onClick={() => !isSaving && setIsFormOpen(false)}>
+          <form className="modal-content" onSubmit={(event) => void handleCreateCustomer(event)}
+            onClick={(event) => event.stopPropagation()}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid var(--hairline)' }}>
+              <h3 id="new-customer-title" style={{ fontSize: '16px', fontWeight: 600 }}>Add Customer</h3>
+              <button type="button" onClick={() => setIsFormOpen(false)} className="btn-ghost" aria-label="Close customer form">
+                <IconClose size={14} />
+              </button>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px', padding: '20px' }}>
+              {formError && <p role="alert" className="auth-error" style={{ gridColumn: '1 / -1' }}>{formError}</p>}
+              <label>Company name<input className="input-text" maxLength={200} required value={companyName}
+                onChange={(event) => setCompanyName(event.target.value)} /></label>
+              <label>Contact person<input className="input-text" maxLength={200} required value={contactPerson}
+                onChange={(event) => setContactPerson(event.target.value)} /></label>
+              <label>Email<input className="input-text" type="email" maxLength={254} required value={email}
+                onChange={(event) => setEmail(event.target.value)} /></label>
+              <label>Phone<input className="input-text" type="tel" maxLength={50} value={phone}
+                onChange={(event) => setPhone(event.target.value)} /></label>
+              <label>City / location<input className="input-text" maxLength={200} required value={city}
+                onChange={(event) => setCity(event.target.value)} /></label>
+              <label>GSTIN (optional)<input className="input-text" maxLength={32} value={gstin}
+                onChange={(event) => setGstin(event.target.value)} /></label>
+              <label>Payment terms (days)<input className="input-text" type="number" min={0} max={365} required
+                value={paymentTermsDays} onChange={(event) => setPaymentTermsDays(Number(event.target.value))} /></label>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '14px 20px', borderTop: '1px solid var(--hairline)', backgroundColor: 'var(--surface-alt)' }}>
+              <button type="button" className="btn-secondary" disabled={isSaving} onClick={() => setIsFormOpen(false)}>Cancel</button>
+              <button type="submit" className="btn-primary" disabled={isSaving}>{isSaving ? 'Adding…' : 'Add Customer'}</button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {/* Status Filter Tabs */}
       <div style={{ display: 'flex', gap: '6px' }}>
@@ -123,13 +259,23 @@ export const CustomersView: React.FC = () => {
                   </span>
                 </td>
                 <td>
-                  <button
-                    onClick={() => setActiveCustomer(cust)}
-                    className="btn-secondary"
-                    style={{ fontSize: '11px', padding: '3px 8px' }}
-                  >
-                    View Account
-                  </button>
+                  <div className="team-row-actions">
+                    <button
+                      onClick={() => setActiveCustomer(cust)}
+                      className="btn-secondary"
+                      style={{ fontSize: '11px', padding: '3px 8px' }}
+                    >
+                      View
+                    </button>
+                    {canManage && (
+                      <>
+                        <button type="button" className="btn-secondary" style={{ fontSize: '11px', padding: '3px 8px' }}
+                          onClick={() => void createPortalAccess(cust)}>Customer login</button>
+                        <button type="button" className="btn-ghost" style={{ fontSize: '11px', padding: '3px 8px', color: 'var(--terracotta)' }}
+                          onClick={() => { setDeleteError(null); setDeleteTarget(cust); }}>Delete</button>
+                      </>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -238,6 +384,16 @@ export const CustomersView: React.FC = () => {
           </div>
         </div>
       )}
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete customer and related records?"
+        message={`Delete ${deleteTarget?.companyName ?? 'this customer'}? All of its invoices, receipts, quotations, pending proposals, and customer portal sign-in will also be deleted.`}
+        warningText={deleteError ?? 'This cannot be undone. Removed records will be listed in the audit log.'}
+        confirmLabel="Delete customer"
+        isDanger
+        onConfirm={() => void deleteCustomer()}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 };

@@ -7,20 +7,11 @@ import {
   FinancialPeriodSummary,
 } from '../types/business';
 import {
-  INITIAL_CUSTOMERS,
-  INITIAL_PRODUCTS,
-  INITIAL_INVOICES,
-  INITIAL_EXPENSES,
-  INITIAL_QUOTATIONS,
-} from '../data/seedData';
-import {
   calculateFinancialPeriodSummary,
   calculateReceivablesAging,
   ReceivablesAging,
   calculatePercentageChange,
 } from './financeCalculations';
-import { logAuditEvent } from './auditService';
-import { scheduleWorkspaceSync } from './remoteWorkspace';
 
 const STORAGE_KEYS = {
   CUSTOMERS: 'karyadesk_customers',
@@ -36,6 +27,18 @@ let memoryInvoices: Invoice[] | null = null;
 let memoryExpenses: Expense[] | null = null;
 let memoryQuotations: Quotation[] | null = null;
 
+function clearCachedWorkspace(): void {
+  memoryCustomers = null;
+  memoryProducts = null;
+  memoryInvoices = null;
+  memoryExpenses = null;
+  memoryQuotations = null;
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('karyadesk-workspace-reloaded', clearCachedWorkspace);
+}
+
 function isLocalStorageAvailable(): boolean {
   try {
     return typeof window !== 'undefined' && typeof window.localStorage !== 'undefined' && window.localStorage !== null;
@@ -44,33 +47,22 @@ function isLocalStorageAvailable(): boolean {
   }
 }
 
-function loadFromStorage<T>(key: string, fallback: T[]): T[] {
+function loadFromStorage<T>(key: string): T[] {
   if (isLocalStorageAvailable()) {
     try {
       const raw = window.localStorage.getItem(key);
-      if (raw) return JSON.parse(raw);
+      if (raw !== null) return JSON.parse(raw) as T[];
     } catch (e) {
       console.warn(`Could not read ${key} from storage:`, e);
     }
   }
-  return [...fallback];
-}
-
-function saveToStorage<T>(key: string, data: T[]) {
-  if (isLocalStorageAvailable()) {
-    try {
-      window.localStorage.setItem(key, JSON.stringify(data));
-      scheduleWorkspaceSync();
-    } catch (e) {
-      console.warn(`Could not save ${key} to storage:`, e);
-    }
-  }
+  return [];
 }
 
 // Customers
 export function getCustomers(): Customer[] {
   if (!memoryCustomers) {
-    memoryCustomers = loadFromStorage(STORAGE_KEYS.CUSTOMERS, INITIAL_CUSTOMERS);
+    memoryCustomers = loadFromStorage(STORAGE_KEYS.CUSTOMERS);
   }
   return memoryCustomers;
 }
@@ -82,7 +74,7 @@ export function getCustomerById(id: string): Customer | undefined {
 // Products
 export function getProducts(): Product[] {
   if (!memoryProducts) {
-    memoryProducts = loadFromStorage(STORAGE_KEYS.PRODUCTS, INITIAL_PRODUCTS);
+    memoryProducts = loadFromStorage(STORAGE_KEYS.PRODUCTS);
   }
   return memoryProducts;
 }
@@ -94,7 +86,7 @@ export function getProductById(id: string): Product | undefined {
 // Invoices
 export function getInvoices(): Invoice[] {
   if (!memoryInvoices) {
-    memoryInvoices = loadFromStorage(STORAGE_KEYS.INVOICES, INITIAL_INVOICES);
+    memoryInvoices = loadFromStorage(STORAGE_KEYS.INVOICES);
   }
   return memoryInvoices;
 }
@@ -110,7 +102,7 @@ export function getOverdueInvoices(): Invoice[] {
 // Expenses
 export function getExpenses(): Expense[] {
   if (!memoryExpenses) {
-    memoryExpenses = loadFromStorage(STORAGE_KEYS.EXPENSES, INITIAL_EXPENSES);
+    memoryExpenses = loadFromStorage(STORAGE_KEYS.EXPENSES);
   }
   return memoryExpenses;
 }
@@ -118,31 +110,13 @@ export function getExpenses(): Expense[] {
 // Quotations
 export function getQuotations(): Quotation[] {
   if (!memoryQuotations) {
-    memoryQuotations = loadFromStorage(STORAGE_KEYS.QUOTATIONS, INITIAL_QUOTATIONS);
+    memoryQuotations = loadFromStorage(STORAGE_KEYS.QUOTATIONS);
   }
   return memoryQuotations;
 }
 
 export function getQuotationById(id: string): Quotation | undefined {
   return getQuotations().find((q) => q.id === id);
-}
-
-export function addQuotation(newQuote: Quotation): Quotation {
-  const current = getQuotations();
-  const updated = [newQuote, ...current];
-  memoryQuotations = updated;
-  saveToStorage(STORAGE_KEYS.QUOTATIONS, updated);
-
-  logAuditEvent(
-    'Rajesh Sharma (Owner)',
-    'Quotation Created',
-    newQuote.quoteNumber,
-    'sales',
-    'success',
-    `Created quotation ${newQuote.quoteNumber} for ${newQuote.customerName} (₹${newQuote.grandTotal.toLocaleString('en-IN')})`
-  );
-
-  return newQuote;
 }
 
 // Business Overview data
@@ -157,8 +131,8 @@ export function getBusinessOverviewData(): BusinessOverviewData {
   const invoices = getInvoices();
   const expenses = getExpenses();
 
-  const currentPeriod = calculateFinancialPeriodSummary(invoices, expenses, 'current', 'October 2026');
-  const previousPeriod = calculateFinancialPeriodSummary(invoices, expenses, 'previous', 'September 2026');
+  const currentPeriod = calculateFinancialPeriodSummary(invoices, expenses, 'current', 'Current period');
+  const previousPeriod = calculateFinancialPeriodSummary(invoices, expenses, 'previous', 'Previous period');
   const profitChangePercent = calculatePercentageChange(currentPeriod.operatingProfit, previousPeriod.operatingProfit);
   const receivablesAging = calculateReceivablesAging(invoices);
 

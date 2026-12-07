@@ -52,13 +52,24 @@ export interface Invoice {
   dueDate: string;
   status: InvoiceStatus;
   subtotal: number;
+  discountAmount?: number;
   gstAmount: number;
   totalAmount: number;
   amountPaid: number;
   balanceDue: number;
+  payments?: PaymentReceipt[];
   lines: InvoiceLine[];
   daysOverdue: number;
   period: 'current' | 'previous';
+}
+
+export interface PaymentReceipt {
+  id: string;
+  amount: number;
+  receivedAt: string;
+  method: 'cash' | 'bank_transfer' | 'upi' | 'card' | 'cheque' | 'other';
+  reference?: string;
+  notes?: string;
 }
 
 export interface Expense {
@@ -90,6 +101,7 @@ export interface Quotation {
   createdDate: string;
   validUntilDate: string;
   status: QuotationStatus;
+  invoiceId?: string;
   lines: QuotationLine[];
   subtotal: number;
   discountPercent: number;
@@ -155,6 +167,7 @@ export interface TaskSummary {
   currentProfit: number;
   previousProfit: number;
   profitChangePercent: number;
+  previousRawMaterials: number;
   rawMaterialChangePercent: number;
   productMargins: ProductMarginComparison[];
   overdueAmount: number;
@@ -203,6 +216,7 @@ export interface AuditEvent {
 export interface FinancialPeriodSummary {
   periodName: string;
   revenue: number;
+  cashReceived: number;
   rawMaterials: number;
   directLabor: number;
   factoryOverhead: number;

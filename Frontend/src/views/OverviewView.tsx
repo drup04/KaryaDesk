@@ -1,8 +1,8 @@
 import React from 'react';
-import { getBusinessOverviewData, getOverdueInvoices } from '../services/businessData';
+import { getBusinessOverviewData, getExpenses, getInvoices, getOverdueInvoices } from '../services/businessData';
 import { getApprovals } from '../services/approvalService';
 import { getAuditEvents } from '../services/auditService';
-import { formatRupees, formatLakhs } from '../services/financeCalculations';
+import { calculatePercentageChange, formatRupees, formatLakhs } from '../services/financeCalculations';
 import { AppRoute } from '../components/layout/AppShell';
 
 interface OverviewViewProps {
@@ -17,11 +17,29 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   canRunAnalysis,
 }) => {
   const overview = getBusinessOverviewData();
+  const hasFinancialRecords = getInvoices().length > 0 || getExpenses().length > 0;
   const overdueInvoices = getOverdueInvoices();
   const pendingApprovals = getApprovals().filter((a) => a.status === 'pending');
   const recentAudit = getAuditEvents().slice(0, 5);
 
   const { currentPeriod, previousPeriod, profitChangePercent, receivablesAging } = overview;
+  const hasPreviousPeriodData = previousPeriod.revenue !== 0 || previousPeriod.totalExpenses !== 0;
+  const marginChange = Math.round(
+    (currentPeriod.operatingMarginPercent - previousPeriod.operatingMarginPercent) * 10,
+  ) / 10;
+  const formatChange = (current: number, previous: number) => {
+    if (previous === 0) return current === 0 ? '—' : 'New';
+    const change = calculatePercentageChange(current, previous);
+    return `${change > 0 ? '+' : ''}${change}%`;
+  };
+  const comparisonRows = [
+    { label: 'Operating sales revenue', previous: previousPeriod.revenue, current: currentPeriod.revenue },
+    { label: 'Raw materials', previous: previousPeriod.rawMaterials, current: currentPeriod.rawMaterials },
+    { label: 'Direct labor', previous: previousPeriod.directLabor, current: currentPeriod.directLabor },
+    { label: 'Factory overhead', previous: previousPeriod.factoryOverhead, current: currentPeriod.factoryOverhead },
+    { label: 'Administration and sales', previous: previousPeriod.adminSales, current: currentPeriod.adminSales },
+    { label: 'Operating profit', previous: previousPeriod.operatingProfit, current: currentPeriod.operatingProfit },
+  ];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -40,31 +58,37 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             Operating Summary • {currentPeriod.periodName}
           </h2>
           <p style={{ color: 'var(--muted)', fontSize: '13px', marginTop: '2px' }}>
-            Deterministic performance metrics reconciled from Sahyadri Precision Works local ledger records.
+            Business metrics are calculated from records stored in this workspace.
           </p>
         </div>
 
         {/* Signature Prompt Jump Button */}
-        {canRunAnalysis && (
+        {canRunAnalysis && hasFinancialRecords && (
           <button
             onClick={onRunProfitAnalysis}
             className="btn-primary"
             style={{ padding: '8px 16px', fontSize: '13px' }}
           >
-            <span>Ask Assistant: &ldquo;Why did our profit fall this month?&rdquo;</span>
+            <span>Ask Assistant about operating performance</span>
             <span style={{ fontSize: '15px' }}>&rarr;</span>
           </button>
         )}
       </div>
 
-      {/* 4-Measure Aligned Metric Strip (Zero Cards) */}
+      {!hasFinancialRecords ? (
+        <div className="empty-state" role="status">
+          <strong>No financial records yet</strong>
+          <span>This workspace has no invoices or expenses to summarize.</span>
+        </div>
+      ) : (
+      <>
       <div className="metric-strip" aria-label="Key Business Indicators">
         <div className="metric-cell">
-          <div className="metric-label">Revenue (Current Month)</div>
+          <div className="metric-label">Revenue (Current period)</div>
           <div className="metric-value">{formatLakhs(currentPeriod.revenue)}</div>
           <div className="metric-subtext">
             <span>{formatRupees(currentPeriod.revenue)}</span>
-            <span style={{ color: 'var(--muted)' }}>• Oct 2026</span>
+            <span style={{ color: 'var(--muted)' }}>• {currentPeriod.periodName}</span>
           </div>
         </div>
 
@@ -72,10 +96,17 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <div className="metric-label">Operating Profit</div>
           <div className="metric-value">{formatLakhs(currentPeriod.operatingProfit, 2)}</div>
           <div className="metric-subtext">
-            <span style={{ color: 'var(--terracotta)', fontWeight: 600 }}>
-              {profitChangePercent}%
+            <span style={{
+              color: profitChangePercent < 0 ? 'var(--terracotta)' : 'var(--evergreen)',
+              fontWeight: 600,
+            }}>
+              {hasPreviousPeriodData ? `${profitChangePercent > 0 ? '+' : ''}${profitChangePercent}%` : 'No baseline'}
             </span>
-            <span style={{ color: 'var(--muted)' }}>vs Sep ({formatLakhs(previousPeriod.operatingProfit, 2)})</span>
+            <span style={{ color: 'var(--muted)' }}>
+              {hasPreviousPeriodData
+                ? `vs previous period (${formatLakhs(previousPeriod.operatingProfit, 2)})`
+                : 'No previous period data'}
+            </span>
           </div>
         </div>
 
@@ -83,8 +114,14 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <div className="metric-label">Operating Margin</div>
           <div className="metric-value">{currentPeriod.operatingMarginPercent}%</div>
           <div className="metric-subtext">
-            <span style={{ color: 'var(--terracotta)' }}>-2.3 pp</span>
-            <span style={{ color: 'var(--muted)' }}>vs Sep ({previousPeriod.operatingMarginPercent}%)</span>
+            <span style={{ color: marginChange < 0 ? 'var(--terracotta)' : 'var(--evergreen)' }}>
+              {hasPreviousPeriodData ? `${marginChange > 0 ? '+' : ''}${marginChange} pp` : 'No baseline'}
+            </span>
+            <span style={{ color: 'var(--muted)' }}>
+              {hasPreviousPeriodData
+                ? `vs previous period (${previousPeriod.operatingMarginPercent}%)`
+                : 'No previous period data'}
+            </span>
           </div>
         </div>
 
@@ -95,7 +132,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
           <div className="metric-subtext">
             <span style={{ color: 'var(--terracotta)', fontWeight: 600 }}>
-              {receivablesAging.overdueCount} accounts overdue
+              {receivablesAging.overdueCount} invoices overdue
             </span>
             <span>({formatRupees(receivablesAging.totalOverdue)})</span>
           </div>
@@ -113,7 +150,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           <div>
             <h3 style={{ fontSize: '15px', fontWeight: 600 }}>Period-Over-Period Financial Variance</h3>
             <p style={{ fontSize: '12px', color: 'var(--muted)' }}>
-              Reconciliation comparing October 2026 against September 2026 baseline.
+              Reconciliation comparing current and previous period records.
             </p>
           </div>
           <button onClick={() => onNavigate('/finance')} className="btn-secondary" style={{ fontSize: '12px' }}>
@@ -127,64 +164,29 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
             <thead>
               <tr>
                 <th>Account Head</th>
-                <th className="num">September 2026 (Baseline)</th>
-                <th className="num">October 2026 (Current)</th>
+                <th className="num">Previous period</th>
+                <th className="num">Current period</th>
                 <th className="num">Variance (₹)</th>
                 <th className="num">Change (%)</th>
                 <th>Operational Impact</th>
               </tr>
             </thead>
             <tbody>
-              <tr>
-                <td style={{ fontWeight: 600 }}>Gross B2B Revenue</td>
-                <td className="num">{formatRupees(previousPeriod.revenue)}</td>
-                <td className="num">{formatRupees(currentPeriod.revenue)}</td>
-                <td className="num" style={{ color: 'var(--muted)' }}>-₹60,000</td>
-                <td className="num">-1.3%</td>
-                <td style={{ fontSize: '12px', color: 'var(--muted)' }}>Steady production delivery volume</td>
-              </tr>
-              <tr style={{ backgroundColor: 'var(--terracotta-subtle)' }}>
-                <td style={{ fontWeight: 600, color: 'var(--terracotta-ink)' }}>Raw Materials (Steel & Castings)</td>
-                <td className="num">{formatRupees(previousPeriod.rawMaterials)}</td>
-                <td className="num" style={{ fontWeight: 600 }}>{formatRupees(currentPeriod.rawMaterials)}</td>
-                <td className="num" style={{ color: 'var(--terracotta)', fontWeight: 600 }}>+₹2,61,081</td>
-                <td className="num" style={{ color: 'var(--terracotta)', fontWeight: 700 }}>+18.4%</td>
-                <td style={{ fontSize: '12px', color: 'var(--terracotta-ink)', fontWeight: 500 }}>
-                  Primary profit drag: Forged steel billet spot price hike
-                </td>
-              </tr>
-              <tr>
-                <td>Direct Manufacturing Labor</td>
-                <td className="num">{formatRupees(previousPeriod.directLabor)}</td>
-                <td className="num">{formatRupees(currentPeriod.directLabor)}</td>
-                <td className="num" style={{ color: 'var(--evergreen)' }}>-₹90,000</td>
-                <td className="num">-7.4%</td>
-                <td style={{ fontSize: '12px', color: 'var(--muted)' }}>Normalized shift overtime</td>
-              </tr>
-              <tr>
-                <td>Power Tariffs & Tooling Overheads</td>
-                <td className="num">{formatRupees(previousPeriod.factoryOverhead)}</td>
-                <td className="num">{formatRupees(currentPeriod.factoryOverhead)}</td>
-                <td className="num" style={{ color: 'var(--evergreen)' }}>-₹1,11,081</td>
-                <td className="num">-12.9%</td>
-                <td style={{ fontSize: '12px', color: 'var(--muted)' }}>Reduced tooling replacements</td>
-              </tr>
-              <tr>
-                <td>Administration, Logistics & Sales</td>
-                <td className="num">{formatRupees(previousPeriod.adminSales)}</td>
-                <td className="num">{formatRupees(currentPeriod.adminSales)}</td>
-                <td className="num" style={{ color: 'var(--muted)' }}>₹0</td>
-                <td className="num">0.0%</td>
-                <td style={{ fontSize: '12px', color: 'var(--muted)' }}>Fixed lease & compliance charges</td>
-              </tr>
-              <tr style={{ fontWeight: 700, backgroundColor: 'var(--surface-alt)' }}>
-                <td>Operating Profit (EBIT)</td>
-                <td className="num">{formatRupees(previousPeriod.operatingProfit)}</td>
-                <td className="num" style={{ color: 'var(--terracotta)' }}>{formatRupees(currentPeriod.operatingProfit)}</td>
-                <td className="num" style={{ color: 'var(--terracotta)' }}>-₹1,20,000</td>
-                <td className="num" style={{ color: 'var(--terracotta)' }}>-14.8%</td>
-                <td style={{ color: 'var(--terracotta)' }}>Margin squeezed from 16.9% to 14.6%</td>
-              </tr>
+              {comparisonRows.map((row) => {
+                const variance = row.current - row.previous;
+                return (
+                  <tr key={row.label} style={row.label === 'Operating profit'
+                    ? { fontWeight: 700, backgroundColor: 'var(--surface-alt)' }
+                    : undefined}>
+                    <td>{row.label}</td>
+                    <td className="num">{formatRupees(row.previous)}</td>
+                    <td className="num">{formatRupees(row.current)}</td>
+                    <td className="num">{formatRupees(variance)}</td>
+                    <td className="num">{formatChange(row.current, row.previous)}</td>
+                    <td style={{ fontSize: '12px', color: 'var(--muted)' }}>Calculated from workspace records</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -210,6 +212,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {overdueInvoices.length === 0 && (
+              <div className="empty-state" role="status">No overdue invoices.</div>
+            )}
             {overdueInvoices.map((inv) => (
               <div
                 key={inv.id}
@@ -258,7 +263,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   {pendingApprovals.length} Sensitive Action Awaiting Your Approval
                 </div>
                 <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
-                  Customer payment follow-up email drafts ready for human review.
+                  Actions requested by workspace users are ready for review.
                 </div>
               </div>
               <button
@@ -287,6 +292,9 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {recentAudit.length === 0 && (
+              <div className="empty-state" role="status">No activity recorded yet.</div>
+            )}
             {recentAudit.map((event) => (
               <div
                 key={event.id}
@@ -310,6 +318,8 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 };

@@ -1,13 +1,13 @@
 import 'dotenv/config';
 import { randomUUID } from 'node:crypto';
-import { createDatabase, getUserCount, insertUser } from './database.js';
+import { closeDatabase, createDatabase, getUserCount, insertUser } from './database.js';
 import { askPasswordTwice, askText } from './cli-utils.js';
 import { hashPassword } from './security.js';
 
-const db = createDatabase();
+const db = await createDatabase();
 
 try {
-  if (getUserCount(db) !== 0) {
+  if (await getUserCount(db) !== 0) {
     throw new Error('Accounts already exist. Use the team workspace to add another account.');
   }
 
@@ -19,7 +19,7 @@ try {
   }
 
   const now = new Date().toISOString();
-  insertUser(db, {
+  await insertUser(db, {
     id: randomUUID(),
     email,
     displayName,
@@ -35,5 +35,5 @@ try {
   console.error(error instanceof Error ? error.message : 'Owner account could not be created.');
   process.exitCode = 1;
 } finally {
-  db.close();
+  await closeDatabase(db);
 }

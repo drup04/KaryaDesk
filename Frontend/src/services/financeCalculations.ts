@@ -110,7 +110,8 @@ export function calculateFinancialPeriodSummary(
   const periodInvoices = invoices.filter((inv) => inv.period === period);
   const periodExpenses = expenses.filter((exp) => exp.period === period);
 
-  const revenue = periodInvoices.reduce((sum, inv) => sum + inv.subtotal, 0);
+  const revenue = periodInvoices.reduce((sum, inv) => sum + inv.subtotal - (inv.discountAmount ?? 0), 0);
+  const cashReceived = periodInvoices.reduce((sum, inv) => sum + inv.amountPaid, 0);
 
   const rawMaterials = periodExpenses
     .filter((e) => e.category === 'raw_materials')
@@ -135,6 +136,7 @@ export function calculateFinancialPeriodSummary(
   return {
     periodName,
     revenue,
+    cashReceived,
     rawMaterials,
     directLabor,
     factoryOverhead,
@@ -175,7 +177,7 @@ export function calculateReceivablesAging(invoices: Invoice[]): ReceivablesAging
   };
 
   invoices.forEach((inv) => {
-    if (inv.status === 'paid') return;
+    if (inv.status === 'paid' || inv.balanceDue <= 0) return;
 
     totalOutstanding += inv.balanceDue;
 
@@ -183,11 +185,12 @@ export function calculateReceivablesAging(invoices: Invoice[]): ReceivablesAging
       totalOverdue += inv.balanceDue;
       overdueCount += 1;
 
-      if (inv.daysOverdue <= 30) {
+      const daysOverdue = Math.max(1, inv.daysOverdue);
+      if (daysOverdue <= 30) {
         brackets.bracket1_30 += inv.balanceDue;
-      } else if (inv.daysOverdue <= 60) {
+      } else if (daysOverdue <= 60) {
         brackets.bracket31_60 += inv.balanceDue;
-      } else if (inv.daysOverdue <= 90) {
+      } else if (daysOverdue <= 90) {
         brackets.bracket61_90 += inv.balanceDue;
       } else {
         brackets.bracket90Plus += inv.balanceDue;

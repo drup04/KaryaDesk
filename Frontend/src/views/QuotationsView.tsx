@@ -1,18 +1,39 @@
 import React, { useState } from 'react';
-import { getQuotations, getCustomers, getProducts, addQuotation } from '../services/businessData';
+import { getQuotations, getCustomers, getProducts } from '../services/businessData';
 import { calculateQuotationTotals, formatRupees } from '../services/financeCalculations';
-import { Quotation, QuotationLine, QuotationStatus } from '../types/business';
+import { Customer, Invoice, Quotation, QuotationStatus } from '../types/business';
 import { BRAND_CONFIG } from '../config/brand';
 import { IconClose } from '../components/common/Icons';
+import { apiRequest } from '../services/apiClient';
+import { initializeRemoteWorkspace } from '../services/remoteWorkspace';
+import { AppRoute } from '../components/layout/AppShell';
+import { ConfirmModal } from '../components/common/ConfirmModal';
 
-export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) => {
+interface QuotationsViewProps {
+  canCreate: boolean;
+  canDelete: boolean;
+  canAddCustomer: boolean;
+  onNavigate: (route: AppRoute) => void;
+}
+
+export const QuotationsView: React.FC<QuotationsViewProps> = ({
+  canCreate,
+  canDelete,
+  canAddCustomer,
+  onNavigate,
+}) => {
   const [quotations, setQuotations] = useState<Quotation[]>(getQuotations());
-  const customers = getCustomers();
+  const [customers, setCustomers] = useState<Customer[]>(getCustomers());
   const products = getProducts();
 
   const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isLoadingCustomers, setIsLoadingCustomers] = useState(false);
   const [previewQuote, setPreviewQuote] = useState<Quotation | null>(null);
   const [statusFilter, setStatusFilter] = useState<QuotationStatus | 'all'>('all');
+  const [isSaving, setIsSaving] = useState(false);
+  const [previewMessage, setPreviewMessage] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Quotation | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   // Form State
   const [selectedCustomerId, setSelectedCustomerId] = useState(customers[0]?.id || '');
@@ -20,10 +41,30 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
   const [discountPercent, setDiscountPercent] = useState(0);
   const [gstRate, setGstRate] = useState(BRAND_CONFIG.defaultGstRate);
   const [notes, setNotes] = useState('Payment terms: 30 days from dispatch. Delivery at customer factory gate.');
-  const [formLines, setFormLines] = useState<Array<{ productId: string; quantity: number; unitPrice: number }>>([
-    { productId: products[0]?.id || '', quantity: 200, unitPrice: products[0]?.unitPrice || 450 },
+  const [formLines, setFormLines] = useState<Array<{ productId: string; description: string; quantity: number; unitPrice: number }>>([
+    { productId: products[0]?.id || '', description: products[0]?.name || '', quantity: 200, unitPrice: products[0]?.unitPrice || 0 },
   ]);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const openQuotationForm = async () => {
+    setFormError(null);
+    setIsLoadingCustomers(true);
+    try {
+      const currentCustomers = await apiRequest<Customer[]>('/customers');
+      setCustomers(currentCustomers);
+      setSelectedCustomerId((currentId) => (
+        currentCustomers.some((customer) => customer.id === currentId)
+          ? currentId
+          : currentCustomers[0]?.id ?? ''
+      ));
+    } catch (error) {
+      setCustomers([]);
+      setFormError(error instanceof Error ? error.message : 'Customer accounts could not be loaded.');
+    } finally {
+      setIsLoadingCustomers(false);
+      setIsFormOpen(true);
+    }
+  };
 
   // Dynamic Totals Calculation
   const calculation = calculateQuotationTotals({
@@ -36,7 +77,12 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
     const defaultProd = products[0];
     setFormLines([
       ...formLines,
-      { productId: defaultProd.id, quantity: 100, unitPrice: defaultProd.unitPrice },
+      {
+        productId: defaultProd?.id || '',
+        description: defaultProd?.name || '',
+        quantity: 100,
+        unitPrice: defaultProd?.unitPrice || 0,
+      },
     ]);
   };
 
@@ -49,10 +95,17 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
     const product = products.find((p) => p.id === productId);
     const updated = [...formLines];
     updated[idx] = {
-      productId,
+      productId: product?.id || '',
+      description: product?.name || '',
       quantity: updated[idx].quantity,
-      unitPrice: product ? product.unitPrice : 0,
+      unitPrice: product?.unitPrice || 0,
     };
+    setFormLines(updated);
+  };
+
+  const handleDescriptionChange = (idx: number, description: string) => {
+    const updated = [...formLines];
+    updated[idx] = { ...updated[idx], description };
     setFormLines(updated);
   };
 
@@ -60,7 +113,7 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
     const updated = [...formLines];
     updated[idx] = {
       ...updated[idx],
-      quantity: Math.max(1, qty),
+      quantity: Number.isFinite(qty) ? Math.max(1, qty) : 1,
     };
     setFormLines(updated);
   };
@@ -69,12 +122,12 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
     const updated = [...formLines];
     updated[idx] = {
       ...updated[idx],
-      unitPrice: Math.max(0, price),
+      unitPrice: Number.isFinite(price) ? Math.max(0, price) : 0,
     };
     setFormLines(updated);
   };
 
-  const handleSaveQuotation = (asStatus: QuotationStatus = 'draft') => {
+  const handleSaveQuotation = async () => {
     setFormError(null);
     const customer = customers.find((c) => c.id === selectedCustomerId);
     if (!customer) {
@@ -82,56 +135,155 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
       return;
     }
 
-    if (formLines.length === 0 || formLines.some((l) => l.quantity <= 0 || l.unitPrice <= 0)) {
-      setFormError('All quotation lines must have positive quantities and unit prices.');
+    if (formLines.length === 0 || formLines.some((line) =>
+      !line.description.trim() && !products.some((product) => product.id === line.productId)
+      || !Number.isFinite(line.quantity)
+      || line.quantity <= 0
+      || !Number.isFinite(line.unitPrice)
+      || line.unitPrice < 0)) {
+      setFormError('Each line needs a component name, a quantity greater than zero, and a unit price of zero or more.');
       return;
     }
 
-    const today = new Date();
-    const createdDate = today.toISOString().split('T')[0];
-    const validDateObj = new Date(today);
-    validDateObj.setDate(today.getDate() + validDays);
+    if (!Number.isFinite(discountPercent) || discountPercent < 0 || discountPercent > 50) {
+      setFormError('Special discount must be between 0% and 50%.');
+      return;
+    }
+
+    if (!Number.isFinite(gstRate) || gstRate < 0 || gstRate > 28) {
+      setFormError('GST rate must be between 0% and 28%.');
+      return;
+    }
+
+    if (!Number.isInteger(validDays) || validDays < 1 || validDays > 90) {
+      setFormError('Validity must be between 1 and 90 days.');
+      return;
+    }
+
+    if (notes.length > 2000) {
+      setFormError('Commercial terms must be 2,000 characters or fewer.');
+      return;
+    }
+
+    const validDateObj = new Date();
+    validDateObj.setDate(validDateObj.getDate() + validDays);
     const validUntilDate = validDateObj.toISOString().split('T')[0];
 
-    const quoteLines: QuotationLine[] = formLines.map((fl, i) => {
-      const prod = products.find((p) => p.id === fl.productId);
-      return {
-        id: `ql-${Date.now()}-${i}`,
-        productId: fl.productId,
-        description: prod ? prod.name : 'Machined Component',
-        quantity: fl.quantity,
-        unitPrice: fl.unitPrice,
-        amount: Math.round(fl.quantity * fl.unitPrice),
-      };
-    });
+    setIsSaving(true);
+    try {
+      const saved = await apiRequest<Quotation>('/quotations', {
+        method: 'POST',
+        body: JSON.stringify({
+          customerId: customer.id,
+          validUntilDate,
+          discountPercent,
+          gstRate,
+          notes,
+          lines: formLines.map((line, index) => ({
+            productId: line.productId || `custom-component-${index + 1}`,
+            description: products.find((product) => product.id === line.productId)?.name ?? line.description.trim(),
+            quantity: line.quantity,
+            unitPrice: line.unitPrice,
+          })),
+        }),
+      });
+      await initializeRemoteWorkspace();
+      setQuotations(getQuotations());
+      setIsFormOpen(false);
+      setPreviewMessage(null);
+      setPreviewQuote(saved);
+    } catch (error) {
+      setFormError(error instanceof Error ? error.message : 'Quotation could not be saved.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
-    const newQuote: Quotation = {
-      id: `qt-${Date.now()}`,
-      quoteNumber: `QT-26-${String(quotations.length + 20).padStart(3, '0')}`,
-      customerId: customer.id,
-      customerName: customer.companyName,
-      createdDate,
-      validUntilDate,
-      status: asStatus,
-      lines: quoteLines,
-      subtotal: calculation.subtotal,
-      discountPercent: calculation.discountPercent,
-      discountAmount: calculation.discountAmount,
-      gstRate: calculation.gstRate,
-      gstAmount: calculation.gstAmount,
-      grandTotal: calculation.grandTotal,
-      notes,
-    };
+  const handleMarkAsSent = async () => {
+    if (!previewQuote) return;
+    setIsSaving(true);
+    setPreviewMessage(null);
+    try {
+      const updated = await apiRequest<Quotation>(`/quotations/${previewQuote.id}/mark-sent`, { method: 'POST' });
+      await initializeRemoteWorkspace();
+      setQuotations(getQuotations());
+      setPreviewQuote(updated);
+      setPreviewMessage('Marked as sent. This records your confirmation; KaryaDesk does not verify delivery.');
+    } catch (error) {
+      setPreviewMessage(error instanceof Error ? error.message : 'Quotation could not be updated.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
 
-    const saved = addQuotation(newQuote);
-    setQuotations(getQuotations());
-    setIsFormOpen(false);
-    setPreviewQuote(saved);
+  const handleAcceptQuotation = async () => {
+    if (!previewQuote) return;
+    setIsSaving(true);
+    setPreviewMessage(null);
+    try {
+      const result = await apiRequest<{ quotation: Quotation; invoice: Invoice }>(
+        `/quotations/${previewQuote.id}/accept`,
+        { method: 'POST' },
+      );
+      await initializeRemoteWorkspace();
+      setQuotations(getQuotations());
+      setPreviewQuote(result.quotation);
+      setPreviewMessage(`Invoice ${result.invoice.invoiceNumber} created. It is now included in revenue and receivables.`);
+    } catch (error) {
+      setPreviewMessage(error instanceof Error ? error.message : 'The quotation could not be accepted.');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeleteQuotation = async () => {
+    if (!deleteTarget) return;
+    setIsSaving(true);
+    setDeleteError(null);
+    try {
+      await apiRequest<{ status: string }>(`/quotations/${deleteTarget.id}`, { method: 'DELETE' });
+      await initializeRemoteWorkspace();
+      setQuotations(getQuotations());
+      setDeleteTarget(null);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Quotation could not be deleted.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const filteredQuotes = quotations.filter((q) => {
     return statusFilter === 'all' || q.status === statusFilter;
   });
+  const previewCustomer = previewQuote
+    ? customers.find((customer) => customer.id === previewQuote.customerId)
+    : undefined;
+  const previewEmailLink = previewQuote && previewCustomer
+    ? (() => {
+      const subject = `Quotation ${previewQuote.quoteNumber} - ${BRAND_CONFIG.companyName}`;
+      const body = [
+        `Dear ${previewCustomer.contactPerson},`,
+        '',
+        `Please find the quotation details for ${previewQuote.customerName}:`,
+        `Quotation: ${previewQuote.quoteNumber}`,
+        `Valid until: ${previewQuote.validUntilDate}`,
+        '',
+        ...previewQuote.lines.map((line) =>
+          `${line.description} — ${line.quantity} x ${formatRupees(line.unitPrice)} = ${formatRupees(line.amount)}`),
+        '',
+        `Subtotal: ${formatRupees(previewQuote.subtotal)}`,
+        `Discount: ${formatRupees(previewQuote.discountAmount)}`,
+        `GST (${previewQuote.gstRate}%): ${formatRupees(previewQuote.gstAmount)}`,
+        `Total: ${formatRupees(previewQuote.grandTotal)}`,
+        '',
+        previewQuote.notes ?? '',
+        '',
+        'Regards,',
+        BRAND_CONFIG.companyName,
+      ].join('\n');
+      return `mailto:${encodeURIComponent(previewCustomer.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+    })()
+    : undefined;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -156,15 +308,18 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
 
         {canCreate && (
           <button
-            onClick={() => {
-              setFormError(null);
-              setIsFormOpen(true);
-            }}
+            onClick={() => void openQuotationForm()}
+            disabled={isLoadingCustomers}
             className="btn-primary"
             style={{ padding: '8px 16px', fontSize: '13px' }}
           >
-            + Prepare New Quotation
+            {isLoadingCustomers ? 'Loading customers…' : '+ Prepare New Quotation'}
           </button>
+        )}
+        {!canCreate && (
+          <p role="status" style={{ color: 'var(--muted)', fontSize: '12px' }}>
+            Quotation creation is available to owners, admins, and sales users.
+          </p>
         )}
       </div>
 
@@ -173,7 +328,7 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
         {[
           { id: 'all', label: 'All Quotations' },
           { id: 'draft', label: 'Draft' },
-          { id: 'sent_demo', label: 'Sent in Demo' },
+          { id: 'sent_demo', label: 'Sent' },
           { id: 'accepted', label: 'Accepted Orders' },
           { id: 'expired', label: 'Expired' },
         ].map((f) => (
@@ -226,7 +381,7 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
                       ? 'badge-terracotta'
                       : 'badge-neutral'
                   }`}>
-                    {q.status.replace('_', ' ')}
+                    {q.status === 'sent_demo' ? 'sent' : q.status.replace('_', ' ')}
                   </span>
                 </td>
                 <td>
@@ -237,6 +392,10 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
                   >
                     Preview
                   </button>
+                  {canDelete && (
+                    <button type="button" className="btn-ghost" style={{ fontSize: '11px', padding: '3px 8px', color: 'var(--terracotta)' }}
+                      onClick={() => { setDeleteError(null); setDeleteTarget(q); }}>Delete</button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -257,7 +416,7 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
                   Create Customer Quotation
                 </h3>
               </div>
-              <button onClick={() => setIsFormOpen(false)} className="btn-ghost" aria-label="Close quote form">
+              <button onClick={() => !isSaving && setIsFormOpen(false)} className="btn-ghost" aria-label="Close quote form">
                 <IconClose size={14} />
               </button>
             </div>
@@ -282,17 +441,37 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
                   <label style={{ display: 'block', fontSize: '11px', fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: '4px' }}>
                     Customer Account *
                   </label>
-                  <select
-                    value={selectedCustomerId}
-                    onChange={(e) => setSelectedCustomerId(e.target.value)}
-                    className="select-field"
-                  >
-                    {customers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.companyName} ({c.city})
-                      </option>
-                    ))}
-                  </select>
+                  {customers.length > 0 ? (
+                    <select
+                      value={selectedCustomerId}
+                      onChange={(e) => setSelectedCustomerId(e.target.value)}
+                      className="select-field"
+                    >
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.companyName} ({c.city})
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="empty-state" role="status" style={{ alignItems: 'flex-start', padding: '10px' }}>
+                      <span>No customer accounts are available yet. Add a customer before creating a quotation.</span>
+                      {canAddCustomer ? (
+                        <button
+                          type="button"
+                          className="btn-secondary"
+                          onClick={() => {
+                            setIsFormOpen(false);
+                            onNavigate('/customers');
+                          }}
+                        >
+                          Add a customer
+                        </button>
+                      ) : (
+                        <span>Ask an owner or admin to add a customer account.</span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -317,6 +496,7 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
                     type="number"
                     min="0"
                     max="28"
+                    step="any"
                     value={gstRate}
                     onChange={(e) => setGstRate(Number(e.target.value))}
                     className="input-text"
@@ -357,21 +537,38 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
                           className="select-field"
                           style={{ fontSize: '12px' }}
                         >
+                          <option value="">Custom component (enter a name below)</option>
                           {products.map((p) => (
                             <option key={p.id} value={p.id}>
                               {p.name} (HSN: {p.hsnCode})
                             </option>
                           ))}
                         </select>
+                        {!products.some((product) => product.id === line.productId) && (
+                          <label style={{ display: 'block', fontSize: '11px', marginTop: '6px' }}>
+                            Custom component name *
+                            <input
+                              type="text"
+                              value={line.description}
+                              onChange={(e) => handleDescriptionChange(idx, e.target.value)}
+                              placeholder="e.g. Custom machined spacer"
+                              aria-label={`Component description ${idx + 1}`}
+                              maxLength={200}
+                              className="input-text"
+                              style={{ fontSize: '12px', marginTop: '4px' }}
+                            />
+                          </label>
+                        )}
                       </div>
 
                       <div>
                         <input
                           type="number"
                           min="1"
+                          step="any"
                           value={line.quantity}
                           onChange={(e) => handleQtyChange(idx, Number(e.target.value))}
-                          placeholder="Qty"
+                          aria-label={`Quantity ${idx + 1}`}
                           className="input-text"
                           style={{ fontSize: '12px' }}
                         />
@@ -381,9 +578,10 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
                         <input
                           type="number"
                           min="0"
+                          step="any"
                           value={line.unitPrice}
                           onChange={(e) => handlePriceChange(idx, Number(e.target.value))}
-                          placeholder="Unit Price"
+                          aria-label={`Unit price ${idx + 1}`}
                           className="input-text"
                           style={{ fontSize: '12px' }}
                         />
@@ -419,6 +617,7 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
                     type="number"
                     min="0"
                     max="50"
+                    step="any"
                     value={discountPercent}
                     onChange={(e) => setDiscountPercent(Number(e.target.value))}
                     className="input-text"
@@ -432,6 +631,7 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
                     <textarea
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
+                      maxLength={2000}
                       className="textarea-field"
                       rows={2}
                       style={{ fontSize: '12px' }}
@@ -489,11 +689,15 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '14px 20px', borderTop: '1px solid var(--hairline)', backgroundColor: 'var(--surface-alt)' }}>
-              <button onClick={() => setIsFormOpen(false)} className="btn-secondary">
+              <button onClick={() => setIsFormOpen(false)} disabled={isSaving} className="btn-secondary">
                 Cancel
               </button>
-              <button onClick={() => handleSaveQuotation('draft')} className="btn-primary">
-                Save as Draft
+              <button
+                onClick={() => void handleSaveQuotation()}
+                disabled={isSaving || customers.length === 0}
+                className="btn-primary"
+              >
+                {isSaving ? 'Saving…' : 'Save as Draft'}
               </button>
             </div>
           </div>
@@ -514,6 +718,30 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
                 </h3>
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
+                {previewEmailLink && (
+                  <a
+                    className="btn-secondary"
+                    style={{ fontSize: '12px', textDecoration: 'none' }}
+                    href={previewEmailLink}
+                  >
+                    Open Mail App
+                  </a>
+                )}
+                {canCreate && previewQuote.status === 'draft' && (
+                  <button disabled={isSaving} onClick={() => void handleMarkAsSent()} className="btn-secondary" style={{ fontSize: '12px' }}>
+                    Mark as Sent
+                  </button>
+                )}
+                {canCreate && !previewQuote.invoiceId && ['draft', 'sent_demo', 'accepted'].includes(previewQuote.status) && (
+                  <button disabled={isSaving} onClick={() => void handleAcceptQuotation()} className="btn-primary" style={{ fontSize: '12px' }}>
+                    {isSaving ? 'Processing…' : 'Accept & Create Invoice'}
+                  </button>
+                )}
+                {previewQuote.invoiceId && (
+                  <button onClick={() => onNavigate('/receivables')} className="btn-secondary" style={{ fontSize: '12px' }}>
+                    View Invoice
+                  </button>
+                )}
                 <button onClick={() => window.print()} className="btn-secondary" style={{ fontSize: '12px' }}>
                   Print Quote
                 </button>
@@ -525,12 +753,17 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
 
             {/* Printable Document Body */}
             <div style={{ padding: '30px', color: '#111111', fontSize: '13px', lineHeight: 1.5 }}>
+              {previewMessage && (
+                <p role="status" style={{ padding: '8px 10px', marginBottom: '12px', backgroundColor: 'var(--surface-alt)', color: 'var(--ink-secondary)' }}>
+                  {previewMessage}
+                </p>
+              )}
               {/* Header Letterhead */}
               <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '2px solid #222222', paddingBottom: '16px', marginBottom: '20px' }}>
                 <div>
                   <h2 style={{ fontSize: '20px', fontWeight: 700, color: '#111111' }}>{BRAND_CONFIG.companyName}</h2>
                   <div style={{ fontSize: '12px', color: '#555555' }}>{BRAND_CONFIG.location}</div>
-                  <div style={{ fontSize: '12px', color: '#555555' }}>GSTIN: 27AABCS9821R1Z3</div>
+                  <div style={{ fontSize: '12px', color: '#555555' }}>Business tax ID not configured</div>
                 </div>
                 <div style={{ textAlign: 'right' }}>
                   <div style={{ fontSize: '16px', fontWeight: 700 }}>QUOTATION</div>
@@ -600,6 +833,16 @@ export const QuotationsView: React.FC<{ canCreate: boolean }> = ({ canCreate }) 
                   <strong>Terms & Conditions:</strong> {previewQuote.notes}
                 </div>
               )}
+              <ConfirmModal
+                isOpen={Boolean(deleteTarget)}
+                title="Delete quotation and related records?"
+                message={`Delete ${deleteTarget?.quoteNumber ?? 'this quotation'}? If it has an invoice, the invoice, receipts, and pending follow-up proposals will also be deleted.`}
+                warningText={deleteError ?? 'This cannot be undone. The removed values and related records will be noted in the audit log.'}
+                confirmLabel={isSaving ? 'Deleting…' : 'Delete quotation'}
+                isDanger
+                onConfirm={() => void handleDeleteQuotation()}
+                onCancel={() => !isSaving && setDeleteTarget(null)}
+              />
             </div>
           </div>
         </div>

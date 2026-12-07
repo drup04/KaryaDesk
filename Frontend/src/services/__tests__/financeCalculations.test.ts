@@ -4,6 +4,7 @@ import {
   formatLakhs,
   calculatePercentageChange,
   calculateMarginPercent,
+  calculateFinancialPeriodSummary,
   calculateQuotationTotals,
   calculateReceivablesAging,
 } from '../financeCalculations';
@@ -84,6 +85,22 @@ describe('financeCalculations', () => {
     });
   });
 
+  describe('Sales and cash receipt accounting', () => {
+    it('reports net invoiced revenue separately from received payments', () => {
+      const summary = calculateFinancialPeriodSummary([
+        {
+          subtotal: 10000,
+          discountAmount: 1000,
+          amountPaid: 5000,
+          period: 'current',
+        } as Invoice,
+      ], [], 'current', 'Current period');
+
+      expect(summary.revenue).toBe(9000);
+      expect(summary.cashReceived).toBe(5000);
+    });
+  });
+
   describe('Receivables Aging Calculation', () => {
     it('aggregates overdue balances and brackets', () => {
       const mockInvoices: Partial<Invoice>[] = [
@@ -126,6 +143,21 @@ describe('financeCalculations', () => {
       expect(aging.totalOutstanding).toBe(670000);
       expect(aging.brackets.bracket1_30).toBe(235000); // 145000 + 90000
       expect(aging.brackets.bracket31_60).toBe(185000); // 185000
+    });
+
+    it('places zero-day overdue balances in the first bracket and ignores settled invoices', () => {
+      const aging = calculateReceivablesAging([
+        { status: 'overdue', balanceDue: 100, daysOverdue: 0 },
+        { status: 'overdue', balanceDue: 0, daysOverdue: 45 },
+        { status: 'pending', balanceDue: 50, daysOverdue: 0 },
+      ] as Invoice[]);
+
+      expect(aging.totalOutstanding).toBe(150);
+      expect(aging.totalOverdue).toBe(100);
+      expect(aging.overdueCount).toBe(1);
+      expect(aging.currentPending).toBe(50);
+      expect(aging.brackets.bracket1_30).toBe(100);
+      expect(aging.brackets.bracket31_60).toBe(0);
     });
   });
 });

@@ -1,8 +1,8 @@
 # KaryaDesk
 
-KaryaDesk is a locally hosted business-operations workspace with a React frontend, an Express API, and a SQLite database. This milestone adds individual sign-in, role-based access, persistent accounts, and protected business data.
+KaryaDesk is a locally hosted business-operations workspace with a React frontend, an Express API, and MongoDB Atlas persistence. This milestone adds individual sign-in, role-based access, persistent accounts, and protected business data.
 
-> **Scope and data warning:** The bundled company, customers, invoices, expenses, quotations, and reporting periods are synthetic demonstration data. This build is intended for secure local evaluation on one PC, not public internet deployment or as a system of record. There is no multi-company isolation, live customer-data onboarding, accounting/banking/GST integration, AI service, or real email/message sending. Quote and reminder workflows remain drafts or internal simulations only.
+> **Scope and data warning:** The bundled company, customers, invoices, expenses, quotations, and reporting periods are synthetic demonstration data. This build is intended for secure local evaluation on one PC, not public internet deployment or as a system of record. There is no multi-company isolation, accounting/banking/GST integration, or AI service. Quotations can open a prefilled draft in the user's email application, but KaryaDesk does not send or verify email delivery. Accepted quotations create prototype invoices, and payment receipts are recorded manually; these are not accounting-system integrations.
 
 ## Requirements
 
@@ -11,7 +11,7 @@ KaryaDesk is a locally hosted business-operations workspace with a React fronten
 
 ## Install and initialize
 
-Install the backend dependencies and create its local environment file:
+Install the backend dependencies, create its local environment file, and configure the Atlas connection:
 
 ```powershell
 Set-Location .\Backend
@@ -19,7 +19,18 @@ npm install
 Copy-Item .env.example .env
 ```
 
-Create the first account from the registration page after starting the application. The first registrant becomes the workspace owner; later self-registered accounts are limited to Viewer access. Passwords must be at least 12 characters. Keep the SQLite database and `.env` private. The `npm run create-owner` CLI remains available for offline setup.
+Create a MongoDB Atlas cluster and database user, allow your backend host in Atlas Network Access, then set `MONGODB_URI` in `Backend/.env` to the connection string Atlas provides. Keep the URI private; never commit `.env` or paste credentials into source code. The database name defaults to `karyadesk` and can be changed with `MONGODB_DATABASE`.
+
+For a fresh Atlas database, the workspace starts empty. Create the first account from the registration page after starting the application. The first registrant becomes the workspace owner; later self-registered accounts are limited to Viewer access. Passwords must be at least 12 characters. The `npm run create-owner` CLI remains available as an alternative setup method.
+
+To preserve an existing local SQLite workspace and its accounts, stop the old backend and run the one-time migration **before** starting the API against Atlas:
+
+```powershell
+Set-Location .\Backend
+npm run migrate-sqlite
+```
+
+The migration reads `Backend/data/karyadesk.sqlite` and refuses to write if the Atlas destination already contains data. Set `LEGACY_SQLITE_PATH` in `.env` if the source database is elsewhere.
 
 Install frontend dependencies in another terminal:
 
@@ -46,10 +57,12 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173) and create an account or sign in. Vite proxies `/api` requests to `http://127.0.0.1:4000`.
 
+If MongoDB Atlas is unreachable, the API automatically falls back to `Backend/data/karyadesk.sqlite` for local use. This preserves the existing workspace and accounts, but no Atlas data is synchronized while the fallback is active.
+
 The API also exposes:
 
 - `http://127.0.0.1:4000/healthz` — process health
-- `http://127.0.0.1:4000/readyz` — SQLite readiness
+- `http://127.0.0.1:4000/readyz` — MongoDB readiness
 - `http://127.0.0.1:4000/api/v1/health` — versioned API health
 
 ## Accounts and roles
@@ -64,7 +77,13 @@ All application APIs except health checks, setup-status, and registration requir
 | `sales` | Quotations and proposals; cannot edit existing approval drafts or approve/reject them |
 | `viewer` | Read-only business workspaces and personal password management |
 
-Owners and admins can create accounts from **Team Accounts**. New users receive a one-time temporary password that must be changed on first sign-in. Account deactivation revokes that user's sessions. An owner must use the backend CLI for password recovery; other users' passwords can be reset by authorized staff.
+Owners and admins can create accounts from **Team Accounts**. New users receive a one-time temporary password that must be changed on first sign-in. Accounts can be deactivated or permanently deleted; deletion revokes sessions and is recorded in the audit history. Admins cannot delete owner/admin accounts, users cannot delete their own sign-in, and at least one active owner must remain.
+
+Owners and admins can add customer accounts. Owners, admins, and sales users can create quotations; viewer and finance accounts have read-only quotation access. Publicly registered accounts after the initial owner are viewers and must be assigned an appropriate role by an owner or admin before using these actions.
+
+Owners and admins can create a customer-scoped sign-in from a customer record. The customer uses its email and one-time temporary password on any device, changes the password on first sign-in, and sees only its own account, invoices, and quotations. Customer portal accounts cannot access staff APIs or be converted into staff roles.
+
+Quotation previews can open a prefilled email draft in the default email application. The user must send it and then confirm the sent status in KaryaDesk. Marking a quotation accepted creates a pending invoice using the customer's payment terms. Owners, admins, and finance users can record full or partial receipts against invoices; balances, customer receivables, and current-period cash received are updated.
 
 To reset a forgotten password, stop the backend and run:
 
@@ -77,9 +96,9 @@ This prompts for the account email and a new password in the terminal, then revo
 
 ## Data storage and backups
 
-The local database defaults to `Backend/data/karyadesk.sqlite` and is created automatically. SQLite uses WAL mode; keep the database file and its `-wal`/`-shm` files together for live backups. For a simple manual backup, stop the API first, then copy the database file to a private, access-controlled location. Protect backups with operating-system disk encryption.
+The API stores workspace records, account data, sessions, and revision metadata in MongoDB Atlas. New databases are not populated with demo records. Workspace edits use revision checks to avoid silently overwriting newer data. Configure Atlas backups and restrict network access to the backend host; do not expose the database user credentials in frontend code. The demo reset API is disabled by default; `ENABLE_DEMO_RESET=true` enables it for controlled development/testing and it restores the synthetic workspace.
 
-Workspace edits are persisted to SQLite through the API. Changes use revision checks to avoid silently overwriting a newer workspace. The demo reset API is disabled by default; `ENABLE_DEMO_RESET=true` enables it for controlled development/testing and it restores the synthetic workspace.
+Owners and admins can use **Privacy & Data Info → Clear all workspace records** to delete all business records and approval proposals. This also removes customer portal accounts and revokes their sessions; staff accounts and the remaining audit history are retained. Owners and admins can also delete individual entries in **Activity & Audit** and any approval item, including finalized decisions; each removal is recorded in the audit history. Finance users may delete pending approval proposals only. Deleting a customer, quotation, or invoice cascades to its dependent invoice/quotation, receipts, and pending proposals; the removal is logged, and customer balances/order counts are updated.
 
 ## Production build
 
@@ -109,7 +128,9 @@ Copy `Backend/.env.example` to `Backend/.env`. The API loads that file when star
 | `NODE_ENV` | `development` | Runtime environment |
 | `HOST` | `127.0.0.1` | API bind address; keep loopback for local use |
 | `PORT` | `4000` | API port |
-| `DATABASE_PATH` | `./data/karyadesk.sqlite` | SQLite path, relative to `Backend` when using its npm scripts |
+| `MONGODB_URI` | unset | Private MongoDB Atlas connection string; required to start the API |
+| `MONGODB_DATABASE` | `karyadesk` | Atlas database name |
+| `LEGACY_SQLITE_PATH` | `./data/karyadesk.sqlite` | Optional SQLite source path for `npm run migrate-sqlite` |
 | `CORS_ORIGINS` | `http://localhost:5173` | Comma-separated allowed browser origins |
 | `API_RATE_LIMIT` | `120` | General API request limit per minute |
 | `COOKIE_SECURE` | `false` | Set `true` only when served over HTTPS |
@@ -130,12 +151,24 @@ Endpoints are versioned under `/api/v1`.
 | `GET` | `/auth/me` | Read the signed-in account |
 | `POST` | `/auth/change-password` | Change password and revoke other sessions |
 | `GET`, `POST`, `PATCH` | `/users` | List, create, and update accounts (owner/admin only) |
+| `DELETE` | `/users/:id` | Delete an account and revoke its sessions (owner/admin only; protected-account rules apply) |
 | `POST` | `/users/:id/reset-password` | Issue a one-time temporary password |
+| `GET` | `/customer-portal` | Customer-scoped account, invoices, and quotations |
 | `GET` | `/bootstrap` | Load workspace data and its current revision |
 | `PUT` | `/workspace` | Persist a validated snapshot with concurrency and role checks |
+| `POST` | `/workspace/clear` | Owner/admin removal of business data; retains staff accounts and audit history |
+| `GET`, `DELETE` | `/audit-events` and `/audit-events/:id` | Read audit history; owner/admin can remove an entry, and the removal is logged |
 | `GET` | `/overview`, `/finance/summary` | Demo financial summaries |
-| `GET` | `/customers`, `/products`, `/invoices`, `/expenses` | Read synthetic business records |
+| `GET`, `POST` | `/customers` | Read customer records; owner/admin can add customers |
+| `POST` | `/customers/:id/portal-access` | Create one customer-scoped sign-in with a temporary password |
+| `GET` | `/products`, `/invoices`, `/expenses` | Read synthetic business records |
+| `POST`, `DELETE` | `/expenses` | Add or remove a ledger expense |
+| `DELETE` | `/customers/:id`, `/products/:id`, `/invoices/:id` | Remove records and dependents with role and audit checks |
 | `GET`, `POST` | `/quotations` | Read/create quotations; totals are calculated by the API |
+| `DELETE` | `/quotations/:id`, `/approvals/:id` | Remove a quotation with linked records or a pending proposal |
+| `POST` | `/quotations/:id/mark-sent` | Record user-confirmed manual email delivery |
+| `POST` | `/quotations/:id/accept` | Accept a quotation and create its invoice |
+| `POST` | `/invoices/:id/payments` | Record a full or partial payment receipt |
 | `GET`, `POST` | `/approvals` | Read the queue or add pending proposals |
 | `PATCH` | `/approvals/:id` | Edit a permitted pending draft |
 | `POST` | `/approvals/:id/approve` | Explicitly approve a pending proposal |
@@ -162,7 +195,8 @@ Frontend tests cover financial calculations, seeded data, and approval workflow 
 
 - `Frontend/` — React 18, TypeScript, Vite, and Vitest
 - `Backend/src/app.js` — REST API, authentication, authorization, validation, and business rules
-- `Backend/src/database.js` — SQLite schema, seed initialization, account/session persistence
+- `Backend/src/database.js` — Atlas collections, indexes, seed initialization, account/session persistence
+- `Backend/src/migrate-sqlite-to-atlas.js` — one-time local SQLite to Atlas migration
 - `Backend/src/security.js` — password hashing, session token generation, and public account serialization
 - `Backend/src/create-owner.js` — interactive first-owner setup
 - `Backend/src/reset-password.js` — local password recovery CLI

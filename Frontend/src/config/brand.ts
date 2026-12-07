@@ -18,16 +18,16 @@ export interface BrandConfig {
 export const BRAND_CONFIG: BrandConfig = {
   productName: 'KaryaDesk',
   tagline: 'Agentic Operations & Verified Ledger Intelligence',
-  companyName: 'Sahyadri Precision Works',
-  location: 'MIDC Bhosari, Pune, Maharashtra',
-  industry: 'Industrial Component Manufacturing & Precision Engineering',
+  companyName: 'Your Workspace',
+  location: 'Business address not configured',
+  industry: 'Business operations',
   currencySymbol: '₹',
   currencyCode: 'INR',
   defaultGstRate: 18,
-  demoLabel: 'Demo workspace • Sample data',
+  demoLabel: 'Workspace storage • Live',
   reportingPeriod: {
-    current: 'October 2026',
-    previous: 'September 2026',
-    asOfDate: '2026-10-25',
+    current: 'Current period',
+    previous: 'Previous period',
+    asOfDate: '',
   },
 };

@@ -1,4 +1,5 @@
 import {
+  INITIAL_APPROVALS,
   INITIAL_AUDIT_EVENTS,
   INITIAL_CUSTOMERS,
   INITIAL_EXPENSES,
@@ -6,7 +7,6 @@ import {
   INITIAL_PRODUCTS,
   INITIAL_QUOTATIONS,
 } from '../../Frontend/src/data/seedData.ts';
-import { INITIAL_APPROVALS } from '../../Frontend/src/services/approvalService.ts';
 
 export const initialState = {
   customers: INITIAL_CUSTOMERS,

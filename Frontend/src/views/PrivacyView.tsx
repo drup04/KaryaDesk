@@ -1,7 +1,31 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { BRAND_CONFIG } from '../config/brand';
+import { apiRequest } from '../services/apiClient';
+import { initializeRemoteWorkspace } from '../services/remoteWorkspace';
+import { ConfirmModal } from '../components/common/ConfirmModal';
 
-export const PrivacyView: React.FC = () => {
+export const PrivacyView: React.FC<{ canClearWorkspace: boolean }> = ({ canClearWorkspace }) => {
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const clearWorkspace = async () => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await apiRequest<{ status: string }>('/workspace/clear', { method: 'POST', body: '{}' });
+      await initializeRemoteWorkspace();
+      setConfirmClear(false);
+      setNotice('Workspace business records were cleared. Staff accounts and the audit log were retained; customer portal accounts were removed.');
+    } catch (clearError) {
+      setError(clearError instanceof Error ? clearError.message : 'Workspace data could not be cleared.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div style={{
       maxWidth: '820px',
@@ -19,7 +43,7 @@ export const PrivacyView: React.FC = () => {
           Prototype Scope Disclaimer
         </span>
         <h2 className="display-serif" style={{ fontSize: '26px', fontWeight: 600 }}>
-          Privacy & Synthetic Demo Data Statement
+          Workspace Data & Prototype Notice
         </h2>
         <p style={{ color: 'var(--muted)', fontSize: '13px', marginTop: '4px' }}>
           Document draft version 1.0 • For prototype verification only. Not legal advice.
@@ -35,15 +59,27 @@ export const PrivacyView: React.FC = () => {
         lineHeight: 1.5,
         color: 'var(--ochre-ink)',
       }}>
-        <strong>Notice:</strong> {BRAND_CONFIG.productName} is an educational prototype demonstrating agentic workflows, deterministic ledger arithmetic, and human-in-the-loop approvals. No live customer data or external communication systems are connected.
+        <strong>Notice:</strong> {BRAND_CONFIG.productName} stores workspace records in the configured MongoDB Atlas database. It does not connect to external email, SMS, or messaging systems.
       </div>
+
+      {canClearWorkspace && (
+        <section className="settings-section" aria-labelledby="clear-workspace-title">
+          <h3 id="clear-workspace-title">Delete workspace records</h3>
+          <p>Owners and admins can remove all customers, products, invoices, expenses, quotations, and approval proposals. Linked customer portal accounts are removed; staff accounts and the audit log are retained.</p>
+          {error && <p className="auth-error" role="alert">{error}</p>}
+          {notice && <p className="form-success" role="status">{notice}</p>}
+          <button type="button" className="btn-danger" disabled={busy} onClick={() => setConfirmClear(true)}>
+            {busy ? 'Deleting…' : 'Clear all workspace records'}
+          </button>
+        </section>
+      )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '13px', lineHeight: 1.6, color: 'var(--ink)' }}>
         <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', marginTop: '8px' }}>
-          1. Synthetic Sample Data
+          1. Workspace Records
         </h3>
         <p>
-          All corporate entities (e.g. Modern Auto Tech Pvt Ltd, Deccan Hydraulic Systems, etc.), individuals, contact addresses, phone numbers, GSTIN numbers, invoice values, and expense records in this application are purely fictitious synthetic data generated for software demonstration purposes. Any resemblance to real commercial entities or living individuals is purely coincidental.
+          New workspaces start without sample customers, invoices, expenses, or quotations. Records entered by workspace users are stored in the configured database. Do not enter information unless you are authorized to store it there.
         </p>
 
         <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', marginTop: '8px' }}>
@@ -54,10 +90,10 @@ export const PrivacyView: React.FC = () => {
         </p>
 
         <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', marginTop: '8px' }}>
-          3. Local Client-Side Execution
+          3. Data Storage
         </h3>
         <p>
-          This Phase 1 prototype runs completely inside your browser using deterministic TypeScript calculation functions and browser local storage. No financial data or prompt queries are transmitted to third-party large language models, cloud servers, or commercial tracking networks.
+          The browser keeps a local working copy of workspace records and synchronizes changes with the backend, which uses the configured MongoDB Atlas database. Do not treat browser storage as a backup.
         </p>
 
         <h3 style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)', marginTop: '8px' }}>
@@ -67,6 +103,16 @@ export const PrivacyView: React.FC = () => {
           This document represents draft prototype descriptive text. It does not constitute a formal privacy policy, terms of service, regulatory compliance claim (such as under the Digital Personal Data Protection Act of India), or warranty of data fitness for accounting decisions.
         </p>
       </div>
+      <ConfirmModal
+        isOpen={confirmClear}
+        title="Clear all workspace records?"
+        message="This permanently removes all business records and approval proposals from the workspace. This action cannot be undone."
+        warningText="Staff accounts and the audit history are retained. Linked customer portal accounts are deleted and the action is logged."
+        confirmLabel={busy ? 'Deleting…' : 'Clear all records'}
+        isDanger
+        onConfirm={() => void clearWorkspace()}
+        onCancel={() => !busy && setConfirmClear(false)}
+      />
     </div>
   );
 };

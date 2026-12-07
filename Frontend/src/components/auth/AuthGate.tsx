@@ -10,6 +10,7 @@ export const AuthGate: React.FC = () => {
   const [gateState, setGateState] = useState<GateState>('checking');
   const [user, setUser] = useState<SessionUser | null>(null);
   const [isRegistering, setIsRegistering] = useState(false);
+  const [showRecoveryHelp, setShowRecoveryHelp] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -25,7 +26,9 @@ export const AuthGate: React.FC = () => {
       setPassword('');
       return;
     }
-    await initializeRemoteWorkspace();
+    if (!activeUser.customerId) {
+      await initializeRemoteWorkspace();
+    }
     setGateState('application');
     setError('');
   };
@@ -175,6 +178,7 @@ export const AuthGate: React.FC = () => {
               Already have an account?{' '}
               <button type="button" onClick={() => {
                 setIsRegistering(false);
+                setShowRecoveryHelp(false);
                 setPassword('');
                 setConfirmPassword('');
                 setError('');
@@ -206,12 +210,25 @@ export const AuthGate: React.FC = () => {
               New to KaryaDesk?{' '}
               <button type="button" onClick={() => {
                 setIsRegistering(true);
+                setShowRecoveryHelp(false);
                 setPassword('');
                 setConfirmPassword('');
                 setError('');
               }}>Create an account</button>
             </p>
-            <p className="auth-help">Forgot your owner password? Stop the backend and run <code>npm run reset-password</code> from the Backend folder.</p>
+            <p className="auth-switch">
+              <button type="button" onClick={() => setShowRecoveryHelp((visible) => !visible)}>
+                {showRecoveryHelp ? 'Hide password recovery help' : 'Forgot password?'}
+              </button>
+            </p>
+            {showRecoveryHelp && (
+              <div className="auth-help auth-recovery" role="note">
+                <strong>Password recovery</strong>
+                <p>For security, password resets are handled by your workspace owner or administrator; this app does not send recovery emails.</p>
+                <p>Staff and customer accounts: ask the owner/admin to issue a temporary password from Team Accounts. You will need to set a new password at sign-in.</p>
+                <p>Owner account: on the machine hosting the backend, stop the backend, open the Backend folder, and run <code>npm run reset-password</code>. Existing sessions will be revoked.</p>
+              </div>
+            )}
           </>
         )}
         {gateState === 'password_change' && (

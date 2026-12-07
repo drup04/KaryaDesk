@@ -1,17 +1,30 @@
 import React, { useState } from 'react';
 import { getInvoices, getExpenses } from '../services/businessData';
 import { calculateFinancialPeriodSummary, formatRupees, formatLakhs, calculatePercentageChange } from '../services/financeCalculations';
-import { ExpenseCategory } from '../types/business';
+import { Expense, ExpenseCategory } from '../types/business';
+import { apiRequest } from '../services/apiClient';
+import { initializeRemoteWorkspace } from '../services/remoteWorkspace';
+import { ConfirmModal } from '../components/common/ConfirmModal';
 
-export const FinanceView: React.FC = () => {
+export const FinanceView: React.FC<{ canManageRecords: boolean }> = ({ canManageRecords }) => {
   const invoices = getInvoices();
-  const expenses = getExpenses();
+  const [expenses, setExpenses] = useState(getExpenses());
+  const hasFinancialRecords = invoices.length > 0 || expenses.length > 0;
 
   const [selectedPeriod, setSelectedPeriod] = useState<'current' | 'previous'>('current');
   const [selectedCategory, setSelectedCategory] = useState<ExpenseCategory | 'all'>('all');
+  const [isExpenseFormOpen, setIsExpenseFormOpen] = useState(false);
+  const [expenseCategory, setExpenseCategory] = useState<ExpenseCategory>('raw_materials');
+  const [expenseDescription, setExpenseDescription] = useState('');
+  const [expenseVendor, setExpenseVendor] = useState('');
+  const [expenseDate, setExpenseDate] = useState(new Date().toISOString().slice(0, 10));
+  const [expenseAmount, setExpenseAmount] = useState('');
+  const [expenseError, setExpenseError] = useState<string | null>(null);
+  const [expenseBusy, setExpenseBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Expense | null>(null);
 
-  const currentSummary = calculateFinancialPeriodSummary(invoices, expenses, 'current', 'October 2026');
-  const previousSummary = calculateFinancialPeriodSummary(invoices, expenses, 'previous', 'September 2026');
+  const currentSummary = calculateFinancialPeriodSummary(invoices, expenses, 'current', 'Current period');
+  const previousSummary = calculateFinancialPeriodSummary(invoices, expenses, 'previous', 'Previous period');
 
   const activeSummary = selectedPeriod === 'current' ? currentSummary : previousSummary;
 
@@ -22,7 +35,67 @@ export const FinanceView: React.FC = () => {
   });
 
   const profitChange = calculatePercentageChange(currentSummary.operatingProfit, previousSummary.operatingProfit);
-  const rawMaterialChange = calculatePercentageChange(currentSummary.rawMaterials, previousSummary.rawMaterials);
+  const marginChange = Math.round(
+    (currentSummary.operatingMarginPercent - previousSummary.operatingMarginPercent) * 10,
+  ) / 10;
+  const formatChange = (current: number, previous: number) => {
+    if (previous === 0) return current === 0 ? '—' : 'New';
+    const change = calculatePercentageChange(current, previous);
+    return `${change > 0 ? '+' : ''}${change}%`;
+  };
+  const comparisonRows = [
+    { label: 'Operating sales revenue', classification: 'Net billing', previous: previousSummary.revenue, current: currentSummary.revenue },
+    { label: 'Raw materials', classification: 'Direct costs', previous: previousSummary.rawMaterials, current: currentSummary.rawMaterials },
+    { label: 'Direct labor', classification: 'Operations', previous: previousSummary.directLabor, current: currentSummary.directLabor },
+    { label: 'Factory overhead', classification: 'Overhead', previous: previousSummary.factoryOverhead, current: currentSummary.factoryOverhead },
+    { label: 'Administration and sales', classification: 'Operating expenses', previous: previousSummary.adminSales, current: currentSummary.adminSales },
+    { label: 'Operating profit', classification: 'Revenue less expenses', previous: previousSummary.operatingProfit, current: currentSummary.operatingProfit },
+  ];
+
+  const saveExpense = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setExpenseError(null);
+    setExpenseBusy(true);
+    try {
+      await apiRequest<Expense>('/expenses', {
+        method: 'POST',
+        body: JSON.stringify({
+          category: expenseCategory,
+          description: expenseDescription,
+          vendorName: expenseVendor,
+          date: expenseDate,
+          amount: Number(expenseAmount),
+          period: selectedPeriod,
+        }),
+      });
+      await initializeRemoteWorkspace();
+      setExpenses(getExpenses());
+      setIsExpenseFormOpen(false);
+      setExpenseDescription('');
+      setExpenseVendor('');
+      setExpenseAmount('');
+    } catch (error) {
+      setExpenseError(error instanceof Error ? error.message : 'Expense could not be added.');
+    } finally {
+      setExpenseBusy(false);
+    }
+  };
+
+  const deleteExpense = async () => {
+    if (!deleteTarget) return;
+    setExpenseError(null);
+    setExpenseBusy(true);
+    try {
+      await apiRequest<{ status: string }>(`/expenses/${deleteTarget.id}`, { method: 'DELETE' });
+      await initializeRemoteWorkspace();
+      setExpenses(getExpenses());
+      setDeleteTarget(null);
+    } catch (error) {
+      setExpenseError(error instanceof Error ? error.message : 'Expense could not be deleted.');
+    } finally {
+      setExpenseBusy(false);
+    }
+  };
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -38,32 +111,46 @@ export const FinanceView: React.FC = () => {
       }}>
         <div>
           <h2 className="display-serif" style={{ fontSize: '24px', fontWeight: 600 }}>
-            Financial Performance & Ledger Reconciliation
+            Financial Performance & Ledger
           </h2>
           <p style={{ color: 'var(--muted)', fontSize: '13px', marginTop: '2px' }}>
-            Deterministic P&L and transaction-level accounting ledgers for Sahyadri Precision Works.
+            Financial summaries are calculated from this workspace's invoices and expenses.
           </p>
         </div>
 
-        {/* Period Selector Toggle */}
-        <div style={{ display: 'flex', backgroundColor: 'var(--surface-alt)', padding: '3px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--hairline)' }}>
-          <button
-            onClick={() => setSelectedPeriod('current')}
-            className={selectedPeriod === 'current' ? 'btn-primary' : 'btn-ghost'}
-            style={{ fontSize: '12px', padding: '5px 12px' }}
-          >
-            October 2026 (Current)
-          </button>
-          <button
-            onClick={() => setSelectedPeriod('previous')}
-            className={selectedPeriod === 'previous' ? 'btn-primary' : 'btn-ghost'}
-            style={{ fontSize: '12px', padding: '5px 12px' }}
-          >
-            September 2026 (Baseline)
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          {canManageRecords && (
+            <button type="button" className="btn-primary" onClick={() => {
+              setExpenseError(null);
+              setIsExpenseFormOpen(true);
+            }}>+ Add Expense</button>
+          )}
+          {hasFinancialRecords && <div style={{ display: 'flex', backgroundColor: 'var(--surface-alt)', padding: '3px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--hairline)' }}>
+            <button
+              onClick={() => setSelectedPeriod('current')}
+              className={selectedPeriod === 'current' ? 'btn-primary' : 'btn-ghost'}
+              style={{ fontSize: '12px', padding: '5px 12px' }}
+            >
+              Current period
+            </button>
+            <button
+              onClick={() => setSelectedPeriod('previous')}
+              className={selectedPeriod === 'previous' ? 'btn-primary' : 'btn-ghost'}
+              style={{ fontSize: '12px', padding: '5px 12px' }}
+            >
+              Previous period
+            </button>
+          </div>}
         </div>
       </div>
 
+      {!hasFinancialRecords ? (
+        <div className="empty-state" role="status">
+          <strong>No financial records yet</strong>
+          <span>This workspace has no invoices or expenses to summarize.</span>
+        </div>
+      ) : (
+        <>
       {/* Reconciled P&L Summary Strip */}
       <div className="metric-strip">
         <div className="metric-cell">
@@ -89,8 +176,13 @@ export const FinanceView: React.FC = () => {
           </div>
           <div className="metric-subtext">
             {selectedPeriod === 'current' ? (
-              <span style={{ color: 'var(--terracotta)', fontWeight: 600 }}>
-                {profitChange}% drop vs prior month
+              <span style={{
+                color: profitChange < 0 ? 'var(--terracotta)' : 'var(--evergreen)',
+                fontWeight: 600,
+              }}>
+                {previousSummary.operatingProfit === 0
+                  ? 'No previous period baseline'
+                  : `${profitChange > 0 ? '+' : ''}${profitChange}% vs previous period`}
               </span>
             ) : (
               <span>Prior period baseline</span>
@@ -102,8 +194,32 @@ export const FinanceView: React.FC = () => {
           <div className="metric-label">Operating Margin</div>
           <div className="metric-value">{activeSummary.operatingMarginPercent}%</div>
           <div className="metric-subtext">
-            <span>{selectedPeriod === 'current' ? 'Compressed by 2.3 pp' : 'Baseline margin'}</span>
+            <span>
+              {selectedPeriod === 'current'
+                ? previousSummary.revenue === 0
+                  ? 'No previous revenue baseline'
+                  : `${marginChange > 0 ? '+' : ''}${marginChange} pp vs previous period`
+                : 'Previous period'}
+            </span>
           </div>
+        </div>
+        <div style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: '12px',
+          padding: '12px 16px',
+          backgroundColor: 'var(--surface)',
+          border: '1px solid var(--hairline)',
+          borderRadius: 'var(--radius-sm)',
+        }}>
+          <div>
+            <div className="metric-label">Cash Received</div>
+            <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
+              Receipts recorded against invoices in {activeSummary.periodName.toLowerCase()}
+            </div>
+          </div>
+          <strong className="num">{formatRupees(activeSummary.cashReceived)}</strong>
         </div>
       </div>
 
@@ -120,11 +236,11 @@ export const FinanceView: React.FC = () => {
               Profit & Loss Statement • {activeSummary.periodName}
             </h3>
             <p style={{ fontSize: '12px', color: 'var(--muted)' }}>
-              All line figures aggregate directly from invoice line items and verified expense ledger records.
+              Figures are calculated from records stored in the workspace.
             </p>
           </div>
           <span className="badge badge-evergreen" style={{ fontSize: '11px' }}>
-            Reconciled 100%
+            Calculated from records
           </span>
         </div>
 
@@ -134,66 +250,28 @@ export const FinanceView: React.FC = () => {
               <tr>
                 <th>P&L Line Head</th>
                 <th>Classification</th>
-                <th className="num">September 2026</th>
-                <th className="num">October 2026</th>
+                <th className="num">Previous period</th>
+                <th className="num">Current period</th>
                 <th className="num">Variance (₹)</th>
                 <th className="num">% Change</th>
               </tr>
             </thead>
             <tbody>
-              <tr style={{ fontWeight: 600 }}>
-                <td>Operating Sales Revenue</td>
-                <td>Net Billing</td>
-                <td className="num">{formatRupees(previousSummary.revenue)}</td>
-                <td className="num">{formatRupees(currentSummary.revenue)}</td>
-                <td className="num" style={{ color: 'var(--muted)' }}>-₹60,000</td>
-                <td className="num">-1.3%</td>
-              </tr>
-
-              <tr style={{ backgroundColor: 'var(--terracotta-subtle)' }}>
-                <td style={{ fontWeight: 600, color: 'var(--terracotta-ink)' }}>Raw Materials (Special Steel & Blanks)</td>
-                <td>Direct COGS</td>
-                <td className="num">{formatRupees(previousSummary.rawMaterials)}</td>
-                <td className="num" style={{ fontWeight: 600 }}>{formatRupees(currentSummary.rawMaterials)}</td>
-                <td className="num" style={{ color: 'var(--terracotta)', fontWeight: 600 }}>+₹2,61,081</td>
-                <td className="num" style={{ color: 'var(--terracotta)', fontWeight: 700 }}>+{rawMaterialChange}%</td>
-              </tr>
-
-              <tr>
-                <td>Direct Manufacturing Labor & Wages</td>
-                <td>Direct Operations</td>
-                <td className="num">{formatRupees(previousSummary.directLabor)}</td>
-                <td className="num">{formatRupees(currentSummary.directLabor)}</td>
-                <td className="num" style={{ color: 'var(--evergreen)' }}>-₹90,000</td>
-                <td className="num">-7.4%</td>
-              </tr>
-
-              <tr>
-                <td>HT Power Tariffs, Tooling Consumables</td>
-                <td>Factory Overhead</td>
-                <td className="num">{formatRupees(previousSummary.factoryOverhead)}</td>
-                <td className="num">{formatRupees(currentSummary.factoryOverhead)}</td>
-                <td className="num" style={{ color: 'var(--evergreen)' }}>-₹1,11,081</td>
-                <td className="num">-12.9%</td>
-              </tr>
-
-              <tr>
-                <td>Plant Lease, Freight, Admin Operations</td>
-                <td>SG&A</td>
-                <td className="num">{formatRupees(previousSummary.adminSales)}</td>
-                <td className="num">{formatRupees(currentSummary.adminSales)}</td>
-                <td className="num" style={{ color: 'var(--muted)' }}>₹0</td>
-                <td className="num">0.0%</td>
-              </tr>
-
-              <tr style={{ fontWeight: 700, backgroundColor: 'var(--surface-alt)' }}>
-                <td>Operating Profit (EBIT)</td>
-                <td>Net Operational Return</td>
-                <td className="num">{formatRupees(previousSummary.operatingProfit)}</td>
-                <td className="num" style={{ color: 'var(--terracotta)' }}>{formatRupees(currentSummary.operatingProfit)}</td>
-                <td className="num" style={{ color: 'var(--terracotta)' }}>-₹1,20,000</td>
-                <td className="num" style={{ color: 'var(--terracotta)' }}>{profitChange}%</td>
-              </tr>
+              {comparisonRows.map((row) => {
+                const variance = row.current - row.previous;
+                return (
+                  <tr key={row.label} style={row.label === 'Operating profit'
+                    ? { fontWeight: 700, backgroundColor: 'var(--surface-alt)' }
+                    : undefined}>
+                    <td>{row.label}</td>
+                    <td>{row.classification}</td>
+                    <td className="num">{formatRupees(row.previous)}</td>
+                    <td className="num">{formatRupees(row.current)}</td>
+                    <td className="num">{formatRupees(variance)}</td>
+                    <td className="num">{formatChange(row.current, row.previous)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -247,10 +325,13 @@ export const FinanceView: React.FC = () => {
                 <th>Expense Description</th>
                 <th>Vendor / Payee</th>
                 <th className="num">Disbursed (₹)</th>
+                <th>Action</th>
               </tr>
             </thead>
             <tbody>
-              {filteredExpenses.map((exp) => (
+              {filteredExpenses.length === 0 ? (
+                <tr><td colSpan={7} style={{ textAlign: 'center', color: 'var(--muted)' }}>No expenses in this period.</td></tr>
+              ) : filteredExpenses.map((exp) => (
                 <tr key={exp.id}>
                   <td style={{ fontWeight: 600, color: 'var(--ink)' }}>{exp.expenseNumber}</td>
                   <td>{exp.date}</td>
@@ -268,12 +349,61 @@ export const FinanceView: React.FC = () => {
                   <td style={{ fontWeight: 500 }}>{exp.categoryLabel}</td>
                   <td style={{ color: 'var(--muted)', fontSize: '12px' }}>{exp.vendorName}</td>
                   <td className="num" style={{ fontWeight: 600 }}>{formatRupees(exp.amount)}</td>
+                  <td>{canManageRecords && <button type="button" className="btn-ghost"
+                    style={{ color: 'var(--terracotta)', fontSize: '11px' }}
+                    onClick={() => setDeleteTarget(exp)}>Delete</button>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </div>
+        </>
+      )}
+      {isExpenseFormOpen && (
+        <div className="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="add-expense-title">
+          <form className="modal-content" onSubmit={(event) => void saveExpense(event)}>
+            <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--hairline)' }}>
+              <h3 id="add-expense-title">Add expense</h3>
+            </div>
+            <div style={{ display: 'grid', gap: '12px', padding: '20px' }}>
+              {expenseError && <p role="alert" className="auth-error">{expenseError}</p>}
+              <label>Category
+                <select className="select-field" value={expenseCategory}
+                  onChange={(event) => setExpenseCategory(event.target.value as ExpenseCategory)}>
+                  <option value="raw_materials">Raw materials</option>
+                  <option value="direct_labor">Direct labor</option>
+                  <option value="factory_overhead">Factory overhead</option>
+                  <option value="admin_sales">Administration & sales</option>
+                </select>
+              </label>
+              <label>Description<input className="input-text" maxLength={500} required value={expenseDescription}
+                onChange={(event) => setExpenseDescription(event.target.value)} /></label>
+              <label>Vendor / payee<input className="input-text" maxLength={200} required value={expenseVendor}
+                onChange={(event) => setExpenseVendor(event.target.value)} /></label>
+              <label>Date<input className="input-text" type="date" required value={expenseDate}
+                onChange={(event) => setExpenseDate(event.target.value)} /></label>
+              <label>Amount (₹)<input className="input-text" type="number" min="0" step="0.01" required value={expenseAmount}
+                onChange={(event) => setExpenseAmount(event.target.value)} /></label>
+              <p>Expense will be recorded in the {selectedPeriod} period.</p>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '14px 20px', borderTop: '1px solid var(--hairline)' }}>
+              <button type="button" className="btn-secondary" disabled={expenseBusy} onClick={() => setIsExpenseFormOpen(false)}>Cancel</button>
+              <button type="submit" className="btn-primary" disabled={expenseBusy}>{expenseBusy ? 'Saving…' : 'Add expense'}</button>
+            </div>
+          </form>
+        </div>
+      )}
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete expense?"
+        message={`Delete ${deleteTarget?.expenseNumber ?? 'this expense'} from the ledger?`}
+        warningText={expenseError ?? 'This cannot be undone. The deletion will be recorded in the audit log.'}
+        confirmLabel={expenseBusy ? 'Deleting…' : 'Delete expense'}
+        isDanger
+        onConfirm={() => void deleteExpense()}
+        onCancel={() => !expenseBusy && setDeleteTarget(null)}
+      />
     </div>
   );
 };

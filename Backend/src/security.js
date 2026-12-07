@@ -44,6 +44,7 @@ export function publicUser(user) {
     email: user.email,
     displayName: user.displayName ?? user.display_name,
     role: user.role,
+    customerId: user.customerId ?? user.customer_id ?? null,
     active: Boolean(user.active),
     mustChangePassword: Boolean(user.mustChangePassword ?? user.must_change_password),
     createdAt: user.createdAt ?? user.created_at,

@@ -11,6 +11,7 @@ import {
   IconActivity,
 } from '../common/Icons';
 import { getApprovals } from '../../services/approvalService';
+import { getOverdueInvoices } from '../../services/businessData';
 import { scheduleWorkspaceSync } from '../../services/remoteWorkspace';
 import { SessionUser } from '../../types/auth';
 import { canAccessRoute } from '../../services/permissions';
@@ -46,12 +47,14 @@ export const AppShell: React.FC<AppShellProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [pendingApprovalCount, setPendingApprovalCount] = useState(0);
+  const [overdueInvoiceCount, setOverdueInvoiceCount] = useState(0);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const refreshApprovalCount = () => {
     const pending = getApprovals().filter((a) => a.status === 'pending');
     setPendingApprovalCount(pending.length);
+    setOverdueInvoiceCount(getOverdueInvoices().length);
   };
 
   useEffect(() => {
@@ -82,7 +85,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     { route: '/assistant' as AppRoute, label: 'Operations Assistant', icon: <IconAssistant />, badge: 'Agent' },
     { route: '/finance' as AppRoute, label: 'Finance & Ledger', icon: <IconFinance /> },
     { route: '/sales/quotations' as AppRoute, label: 'Sales & Quotes', icon: <IconQuotations /> },
-    { route: '/receivables' as AppRoute, label: 'Receivables', icon: <IconReceivables />, badgeCount: 3 },
+    { route: '/receivables' as AppRoute, label: 'Receivables', icon: <IconReceivables />, badgeCount: overdueInvoiceCount },
     { route: '/customers' as AppRoute, label: 'Customers', icon: <IconCustomers /> },
     {
       route: '/approvals' as AppRoute,
@@ -108,7 +111,7 @@ export const AppShell: React.FC<AppShellProps> = ({
       case '/activity': return 'Chronological Audit Log';
       case '/team': return 'Team Accounts & Access';
       case '/account': return 'My Account & Security';
-      case '/settings/privacy': return 'Privacy & Demo Data Notice';
+      case '/settings/privacy': return 'Privacy & Data Notice';
       case '/terms': return 'Terms of Prototype Use';
       default: return 'KaryaDesk Operations';
     }
@@ -150,7 +153,7 @@ export const AppShell: React.FC<AppShellProps> = ({
             {BRAND_CONFIG.companyName}
           </div>
           <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
-            Pune Industrial Unit • Demo Data
+            Business profile not configured
           </div>
         </div>
 
@@ -223,7 +226,7 @@ export const AppShell: React.FC<AppShellProps> = ({
               className="btn-ghost"
               style={{ padding: '2px 4px', fontSize: '11px' }}
             >
-              Privacy & Demo Info
+              Privacy & Data Info
             </button>
             <button
               onClick={() => onRouteChange('/terms')}
@@ -264,7 +267,7 @@ export const AppShell: React.FC<AppShellProps> = ({
           </div>
 
           <div className="header-utilities">
-            {/* Always visible Demo Workspace Indicator */}
+            {/* Workspace storage indicator */}
             <div style={{
               display: 'inline-flex',
               alignItems: 'center',

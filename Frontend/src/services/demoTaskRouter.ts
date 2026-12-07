@@ -6,7 +6,14 @@ import {
   ProposedAction,
   FollowupDraftItem,
 } from '../types/business';
-import { getInvoices, getExpenses, getOverdueInvoices } from './businessData';
+import {
+  getCustomerById,
+  getCustomers,
+  getExpenses,
+  getInvoices,
+  getOverdueInvoices,
+  getProducts,
+} from './businessData';
 import {
   calculateFinancialPeriodSummary,
   calculatePercentageChange,
@@ -101,9 +108,11 @@ export function generateProfitAnalysisTaskRun(prompt: string): TaskRun {
   const invoices = getInvoices();
   const expenses = getExpenses();
   const overdueInvoices = getOverdueInvoices();
+  const customers = getCustomers();
+  const products = getProducts();
 
-  const currentSummary = calculateFinancialPeriodSummary(invoices, expenses, 'current', 'October 2026');
-  const previousSummary = calculateFinancialPeriodSummary(invoices, expenses, 'previous', 'September 2026');
+  const currentSummary = calculateFinancialPeriodSummary(invoices, expenses, 'current', 'Current period');
+  const previousSummary = calculateFinancialPeriodSummary(invoices, expenses, 'previous', 'Previous period');
 
   const profitChange = calculatePercentageChange(
     currentSummary.operatingProfit,
@@ -117,121 +126,89 @@ export function generateProfitAnalysisTaskRun(prompt: string): TaskRun {
 
   const aging = calculateReceivablesAging(invoices);
 
-  // Evidence records compiled directly from source invoices & expenses
   const evidenceRecords: EvidenceRecord[] = [
-    {
-      id: 'ev-1',
-      type: 'expense',
-      referenceNumber: 'EXP-26-1101',
-      date: '2026-10-04',
-      entityName: 'Kalyani Steels Ltd, Mundhwa Pune',
-      amount: 780000,
-      note: 'Special Steel Billets (EN8/EN19) unit procurement rate surged 19.2% from prior contract.',
-    },
-    {
-      id: 'ev-2',
-      type: 'expense',
-      referenceNumber: 'EXP-26-1104',
-      date: '2026-10-10',
-      entityName: 'Mahindra Sanyo Special Steel, Khopoli',
-      amount: 520000,
-      note: 'Alloy 4140 rounds rate spike for valve shaft batch production.',
-    },
-    {
-      id: 'ev-3',
-      type: 'invoice',
-      referenceNumber: 'INV-26-1038',
-      date: '2026-09-12',
-      entityName: 'Modern Auto Tech Pvt Ltd',
-      amount: 185000,
-      note: '34 days overdue. Credit term was 30 days. Outstanding ₹1,85,000.',
-    },
-    {
-      id: 'ev-4',
-      type: 'invoice',
-      referenceNumber: 'INV-26-1041',
-      date: '2026-09-20',
-      entityName: 'Deccan Hydraulic Systems',
-      amount: 145000,
-      note: '22 days overdue. Manifold blocks shipment. Outstanding ₹1,45,000.',
-    },
-    {
-      id: 'ev-5',
-      type: 'invoice',
-      referenceNumber: 'INV-26-1044',
-      date: '2026-09-28',
-      entityName: 'Kirloskar Tooling Subcontractor',
-      amount: 90000,
-      note: '15 days overdue. Guide pin & bush sets. Outstanding ₹90,000.',
-    },
+    ...invoices.map((invoice) => ({
+      id: `invoice-${invoice.id}`,
+      type: 'invoice' as const,
+      referenceNumber: invoice.invoiceNumber,
+      date: invoice.invoiceDate,
+      entityName: invoice.customerName,
+      amount: invoice.balanceDue,
+      note: `${invoice.status}; balance due ${invoice.balanceDue.toLocaleString('en-IN')}.`,
+    })),
+    ...expenses.map((expense) => ({
+      id: `expense-${expense.id}`,
+      type: 'expense' as const,
+      referenceNumber: expense.expenseNumber,
+      date: expense.date,
+      entityName: expense.vendorName,
+      amount: expense.amount,
+      note: expense.description,
+    })),
   ];
 
-  // Proposed follow-up drafts for the 3 overdue accounts
-  const drafts: FollowupDraftItem[] = overdueInvoices.map((inv) => ({
-    id: `draft-${inv.id}`,
-    invoiceId: inv.id,
-    invoiceNumber: inv.invoiceNumber,
-    customerId: inv.customerId,
-    customerName: inv.customerName,
-    contactPerson: inv.customerName.includes('Modern')
-      ? 'Rajesh Patil'
-      : inv.customerName.includes('Deccan')
-      ? 'Anand Kulkarni'
-      : 'Sanjay Deshmukh',
-    email: inv.customerName.includes('Modern')
-      ? 'r.patil@modernautotech.co.in'
-      : inv.customerName.includes('Deccan')
-      ? 'kulkarni.a@deccan-hydraulics.in'
-      : 'sdeshmukh@kirloskarsubcon.com',
-    amountOverdue: inv.balanceDue,
-    daysOverdue: inv.daysOverdue,
-    subject: `Payment Follow-up: Invoice ${inv.invoiceNumber} (${inv.daysOverdue} days past terms) — Sahyadri Precision Works`,
-    bodyText: `Dear Sir,\n\nWe would like to bring your kind attention to outstanding invoice ${inv.invoiceNumber} for ₹${inv.balanceDue.toLocaleString('en-IN')}, which matured on ${inv.dueDate} and is now ${inv.daysOverdue} days overdue.\n\nKindly confirm payment release or share the UTR reference if already processed.\n\nWarm regards,\nAccounts Desk\nSahyadri Precision Works, Pune`,
-  }));
+  const drafts: FollowupDraftItem[] = overdueInvoices.map((invoice) => {
+    const customer = getCustomerById(invoice.customerId);
+    const contactPerson = customer?.contactPerson || 'Accounts contact';
+    return {
+      id: `draft-${invoice.id}`,
+      invoiceId: invoice.id,
+      invoiceNumber: invoice.invoiceNumber,
+      customerId: invoice.customerId,
+      customerName: invoice.customerName,
+      contactPerson,
+      email: customer?.email || '',
+      amountOverdue: invoice.balanceDue,
+      daysOverdue: invoice.daysOverdue,
+      subject: `Payment follow-up: Invoice ${invoice.invoiceNumber}`,
+      bodyText: `Dear ${contactPerson},\n\nWe are following up on invoice ${invoice.invoiceNumber} for ₹${invoice.balanceDue.toLocaleString('en-IN')}, due on ${invoice.dueDate}. Please let us know the payment status.\n\nRegards,\nAccounts Team`,
+    };
+  });
 
-  const proposedAction: ProposedAction = {
-    id: 'prop-act-1',
+  const proposedAction: ProposedAction | undefined = drafts.length > 0 ? {
+    id: `prop-act-${Date.now()}`,
     type: 'draft_followup_emails',
-    title: 'Draft Overdue Payment Follow-up Emails',
-    reason: `₹4.20L in overdue receivables across 3 key customer accounts is exerting liquidity pressure while operating margin declined to 14.6%.`,
+    title: 'Draft overdue payment follow-ups',
+    reason: `${drafts.length} overdue invoice(s) total ₹${aging.totalOverdue.toLocaleString('en-IN')}.`,
     impactedCount: drafts.length,
     totalAmount: aging.totalOverdue,
     drafts,
     status: 'proposed',
-  };
+  } : undefined;
 
   const steps: TaskStep[] = [
     {
       id: 's-1',
       title: 'Sales Invoices Inspected',
-      description: 'Extracted current (Oct 2026) and prior (Sep 2026) reconciled sales billing.',
+      description: 'Read invoice records for the current and previous periods.',
       status: 'completed',
       recordsCount: invoices.length,
     },
     {
       id: 's-2',
       title: 'Expense Ledger & Supplier Costs Reconciled',
-      description: 'Compared raw materials, direct wages, power tariffs, and overhead allocations.',
+      description: 'Read expense records and grouped them by category.',
       status: 'completed',
       recordsCount: expenses.length,
     },
     {
       id: 's-3',
       title: 'Margins & Profit Recalculated',
-      description: 'Evaluated unit cost changes for Precision Flange Bushings and Valve Shafts.',
+      description: 'Calculated revenue, expenses, profit, and available product margins.',
       status: 'completed',
+      recordsCount: products.length,
     },
     {
       id: 's-4',
       title: 'Overdue Receivables Aging Checked',
-      description: 'Identified 3 customer accounts exceeding contractual payment terms.',
+      description: `${overdueInvoices.length} invoice(s) are overdue.`,
       status: 'completed',
       recordsCount: overdueInvoices.length,
     },
     {
       id: 's-5',
       title: 'Deterministic Verification Complete',
-      description: 'Confirmed ledger balance integrity across all periods and tax schedules.',
+      description: 'Completed calculations from the available workspace records.',
       status: 'completed',
     },
   ];
@@ -240,35 +217,29 @@ export function generateProfitAnalysisTaskRun(prompt: string): TaskRun {
     currentProfit: currentSummary.operatingProfit,
     previousProfit: previousSummary.operatingProfit,
     profitChangePercent: profitChange,
+    previousRawMaterials: previousSummary.rawMaterials,
     rawMaterialChangePercent: rawMaterialChange,
-    productMargins: [
-      {
-        productId: 'prod-1',
-        productName: 'Precision Flange Bushing (High Tensile EN8)',
-        previousMarginPercent: 24.2,
-        currentMarginPercent: 18.2,
-        changePercentagePoints: -6.0,
-      },
-      {
-        productId: 'prod-2',
-        productName: 'CNC Machined Valve Shaft (Alloy 4140)',
-        previousMarginPercent: 28.5,
-        currentMarginPercent: 21.0,
-        changePercentagePoints: -7.5,
-      },
-    ],
+    productMargins: products.map((product) => ({
+      productId: product.id,
+      productName: product.name,
+      previousMarginPercent: product.previousMarginPercent,
+      currentMarginPercent: product.currentMarginPercent,
+      changePercentagePoints: Math.round(
+        (product.currentMarginPercent - product.previousMarginPercent) * 10,
+      ) / 10,
+    })),
     overdueAmount: aging.totalOverdue,
-    explanation: `Operating profit contracted by 14.8% (from ₹8.10L to ₹6.90L) despite steady revenue (₹47.4L). The primary driver is an 18.4% increase in raw material costs (special steel billets and alloy steel rounds). Simultaneously, working capital is compressed by ₹4.20L in overdue customer receivables across Modern Auto Tech, Deccan Hydraulics, and Kirloskar Subcontractors.`,
+    explanation: `Current period revenue is ₹${currentSummary.revenue.toLocaleString('en-IN')} and operating profit is ₹${currentSummary.operatingProfit.toLocaleString('en-IN')}, compared with previous period revenue of ₹${previousSummary.revenue.toLocaleString('en-IN')} and operating profit of ₹${previousSummary.operatingProfit.toLocaleString('en-IN')}. The workspace contains ${invoices.length} invoice(s), ${expenses.length} expense(s), and ${customers.length} customer(s).`,
     evidenceRecords,
   };
 
   logAuditEvent(
     'AI Operations Assistant',
     'Task Executed: Profit Drop Analysis',
-    'TASK-PROFIT-OCT26',
+    'TASK-PROFIT-ANALYSIS',
     'task',
     'success',
-    `Verified 14.8% profit decline, 18.4% raw material rise, and ₹4.20L overdue receivables across ${invoices.length} invoices and ${expenses.length} ledger entries.`
+    `Calculated current and previous period results using ${invoices.length} invoice(s) and ${expenses.length} expense(s).`
   );
 
   return {
@@ -278,6 +249,6 @@ export function generateProfitAnalysisTaskRun(prompt: string): TaskRun {
     status: 'completed',
     steps,
     summary,
-    proposedAction,
+    ...(proposedAction ? { proposedAction } : {}),
   };
 }

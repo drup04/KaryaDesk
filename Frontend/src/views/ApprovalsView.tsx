@@ -10,13 +10,16 @@ import { ApprovalItem, ApprovalStatus } from '../types/business';
 import { formatRupees } from '../services/financeCalculations';
 import { ConfirmModal } from '../components/common/ConfirmModal';
 import { IconCheck, IconClose } from '../components/common/Icons';
+import { apiRequest } from '../services/apiClient';
+import { initializeRemoteWorkspace } from '../services/remoteWorkspace';
 
 interface ApprovalsViewProps {
   canEditDraft: boolean;
   canReview: boolean;
+  canDelete: boolean;
 }
 
-export const ApprovalsView: React.FC<ApprovalsViewProps> = ({ canEditDraft, canReview }) => {
+export const ApprovalsView: React.FC<ApprovalsViewProps> = ({ canEditDraft, canReview, canDelete }) => {
   const [approvals, setApprovals] = useState<ApprovalItem[]>(getApprovals());
   const [activeItem, setActiveItem] = useState<ApprovalItem | null>(null);
   const [isEditing, setIsEditing] = useState(false);
@@ -29,6 +32,9 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({ canEditDraft, canR
   const [rejectModalItem, setRejectModalItem] = useState<ApprovalItem | null>(null);
   const [rejectReason, setRejectReason] = useState('Payment terms granted extension on direct telephonic call with partner.');
   const [notification, setNotification] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ApprovalItem | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   const refreshList = () => {
     setApprovals([...getApprovals()]);
@@ -56,7 +62,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({ canEditDraft, canR
   };
 
   const handleApprove = (item: ApprovalItem) => {
-    const updated = approveApprovalItem(item.id, 'Rajesh Sharma (Owner)');
+    const updated = approveApprovalItem(item.id);
     if (updated) {
       setActiveItem(updated);
       refreshList();
@@ -66,7 +72,7 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({ canEditDraft, canR
 
   const handleConfirmReject = () => {
     if (!rejectModalItem) return;
-    const updated = rejectApprovalItem(rejectModalItem.id, rejectReason, 'Rajesh Sharma (Owner)');
+    const updated = rejectApprovalItem(rejectModalItem.id, rejectReason);
     if (updated) {
       setActiveItem(updated);
       refreshList();
@@ -77,12 +83,32 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({ canEditDraft, canR
 
   const handleConfirmSimulateSend = () => {
     if (!simulateModalItem) return;
-    const result = simulateSendApprovalItem(simulateModalItem.id, 'Rajesh Sharma (Owner)');
+    const result = simulateSendApprovalItem(simulateModalItem.id);
     if (result.success && result.item) {
       setActiveItem(result.item);
       refreshList();
       setSimulateModalItem(null);
       setNotification(`Simulated dispatch logged for ${result.item.referenceRecord}. No live email was sent.`);
+    }
+  };
+
+  const handleDeleteProposal = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    setDeleteError(null);
+    try {
+      await apiRequest<{ status: string }>(`/approvals/${deleteTarget.id}`, { method: 'DELETE' });
+      await initializeRemoteWorkspace();
+      refreshList();
+      setNotification(
+        `${deleteTarget.status.replace('_', ' ')} approval item ${deleteTarget.referenceRecord} deleted and recorded in the audit log.`,
+      );
+      if (activeItem?.id === deleteTarget.id) setActiveItem(null);
+      setDeleteTarget(null);
+    } catch (error) {
+      setDeleteError(error instanceof Error ? error.message : 'Approval proposal could not be deleted.');
+    } finally {
+      setIsDeleting(false);
     }
   };
 
@@ -211,6 +237,11 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({ canEditDraft, canR
                   >
                     Review / Edit
                   </button>
+                  {(canDelete || (canReview && item.status === 'pending')) && (
+                    <button type="button" className="btn-ghost"
+                      style={{ color: 'var(--terracotta)', fontSize: '11px', padding: '3px 8px' }}
+                      onClick={() => { setDeleteError(null); setDeleteTarget(item); }}>Delete</button>
+                  )}
                 </td>
               </tr>
             ))}
@@ -466,6 +497,16 @@ export const ApprovalsView: React.FC<ApprovalsViewProps> = ({ canEditDraft, canR
           </div>
         </div>
       )}
+      <ConfirmModal
+        isOpen={Boolean(deleteTarget)}
+        title="Delete approval item?"
+        message={`Permanently delete the ${deleteTarget?.status.replace('_', ' ') ?? ''} approval item for ${deleteTarget?.referenceRecord ?? 'this record'}?`}
+        warningText={deleteError ?? 'A record of this deletion will remain in the audit log.'}
+        confirmLabel={isDeleting ? 'Deleting…' : 'Delete proposal'}
+        isDanger
+        onConfirm={() => void handleDeleteProposal()}
+        onCancel={() => !isDeleting && setDeleteTarget(null)}
+      />
     </div>
   );
 };

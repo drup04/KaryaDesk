@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   TaskRun,
   EvidenceRecord,
@@ -8,6 +8,7 @@ import {
   detectIntent,
 } from '../services/demoTaskRouter';
 import { addApprovalItems } from '../services/approvalService';
+import { getExpenses, getInvoices, getOverdueInvoices } from '../services/businessData';
 import { formatRupees, formatLakhs } from '../services/financeCalculations';
 import { AppRoute } from '../components/layout/AppShell';
 import { IconSearch, IconCheck, IconClose } from '../components/common/Icons';
@@ -17,44 +18,119 @@ interface AssistantViewProps {
   autoRunPrompt?: boolean;
 }
 
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  action?: { label: string; route: AppRoute };
+}
+
 export const AssistantView: React.FC<AssistantViewProps> = ({
   onNavigate,
   autoRunPrompt = false,
 }) => {
-  const [inputText, setInputText] = useState('Why did our profit fall this month?');
+  const [inputText, setInputText] = useState('');
   const [isRunning, setIsRunning] = useState(false);
   const [completedStepsCount, setCompletedStepsCount] = useState(0);
   const [currentTaskRun, setCurrentTaskRun] = useState<TaskRun | null>(null);
   const [selectedEvidence, setSelectedEvidence] = useState<EvidenceRecord | null>(null);
   const [unsupportedQuery, setUnsupportedQuery] = useState<string | null>(null);
   const [actionSuccessNotice, setActionSuccessNotice] = useState<string | null>(null);
+  const [chatMessages, setChatMessages] = useState<ChatMessage[]>([
+    {
+      id: 'welcome',
+      role: 'assistant',
+      text: 'Hi! Ask me about profit, overdue invoices, payment follow-ups, or quotations. I use records in this workspace.',
+    },
+  ]);
+  const chatEndRef = useRef<HTMLDivElement>(null);
 
-  const samplePrompts = [
+  const hasFinancialRecords = getInvoices().length > 0 || getExpenses().length > 0;
+  const suggestedPrompts = [
     'Why did our profit fall this month?',
     'Show overdue customer invoices',
     'Draft follow-up emails for overdue accounts',
     'Prepare a new quotation',
   ];
+  const plannedSteps = [
+    { id: '1', title: 'Read invoice records', desc: 'Review current and previous period invoices.' },
+    { id: '2', title: 'Read expense records', desc: 'Group workspace expenses by category.' },
+    { id: '3', title: 'Calculate financial metrics', desc: 'Calculate revenue, expenses, and operating profit.' },
+    { id: '4', title: 'Review overdue receivables', desc: 'Check invoices with overdue balances.' },
+    { id: '5', title: 'Prepare results and evidence', desc: 'Show calculations and source records.' },
+  ];
 
-  const runTask = (promptToRun: string) => {
+  const sendMessage = (promptToRun: string) => {
+    if (!promptToRun.trim() || isRunning) return;
+    setInputText('');
+    const userMessage: ChatMessage = {
+      id: `user-${Date.now()}`,
+      role: 'user',
+      text: promptToRun,
+    };
+    setChatMessages((messages) => [...messages, userMessage]);
     setUnsupportedQuery(null);
     setActionSuccessNotice(null);
     setSelectedEvidence(null);
     const intentMatch = detectIntent(promptToRun);
 
     if (intentMatch.intent === 'unknown') {
-      setUnsupportedQuery(promptToRun);
+      const response = 'I can help with profit and margins, overdue receivables, follow-up drafts, and quotations. Try one of those topics.';
+      setUnsupportedQuery('This request is not supported yet. Try asking about profit, receivables, follow-up drafts, or quotations.');
+      setChatMessages((messages) => [...messages, {
+        id: `assistant-${Date.now()}`,
+        role: 'assistant',
+        text: response,
+      }]);
+      setCurrentTaskRun(null);
+      return;
+    }
+
+    if (intentMatch.intent === 'profit_analysis' && !hasFinancialRecords) {
+      setUnsupportedQuery('There are no invoice or expense records in this workspace to analyze yet.');
+      setChatMessages((messages) => [...messages, {
+        id: `assistant-${Date.now()}`,
+        role: 'assistant',
+        text: 'There are no invoice or expense records to analyze yet. Add workspace records, then ask again.',
+      }]);
       setCurrentTaskRun(null);
       return;
     }
 
     if (intentMatch.intent === 'overdue_receivables') {
-      onNavigate('/receivables');
+      const overdue = getOverdueInvoices();
+      const total = overdue.reduce((sum, invoice) => sum + invoice.balanceDue, 0);
+      setChatMessages((messages) => [...messages, {
+        id: `assistant-${Date.now()}`,
+        role: 'assistant',
+        text: overdue.length
+          ? `${overdue.length} invoice(s) are overdue, with ${formatRupees(total)} outstanding.`
+          : 'There are no overdue invoices in this workspace.',
+        action: { label: 'Open receivables', route: '/receivables' },
+      }]);
+      return;
+    }
+
+    if (intentMatch.intent === 'followup_drafts') {
+      const overdue = getOverdueInvoices();
+      setChatMessages((messages) => [...messages, {
+        id: `assistant-${Date.now()}`,
+        role: 'assistant',
+        text: overdue.length
+          ? `I found ${overdue.length} overdue invoice(s). Review the accounts and create follow-up drafts for human approval.`
+          : 'There are no overdue invoices that need a follow-up draft.',
+        action: { label: 'Review receivables', route: '/receivables' },
+      }]);
       return;
     }
 
     if (intentMatch.intent === 'quotation') {
-      onNavigate('/sales/quotations');
+      setChatMessages((messages) => [...messages, {
+        id: `assistant-${Date.now()}`,
+        role: 'assistant',
+        text: 'You can create and review a quotation in the Sales & Quotes register.',
+        action: { label: 'Open quotations', route: '/sales/quotations' },
+      }]);
       return;
     }
 
@@ -74,6 +150,11 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
           clearInterval(stepInterval);
           setIsRunning(false);
           setCurrentTaskRun(run);
+          setChatMessages((messages) => [...messages, {
+            id: `assistant-${Date.now()}`,
+            role: 'assistant',
+            text: run.summary?.explanation ?? 'Analysis complete. The detailed calculations and source records are shown below.',
+          }]);
           return 5;
         }
       });
@@ -82,9 +163,13 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
 
   useEffect(() => {
     if (autoRunPrompt) {
-      runTask('Why did our profit fall this month?');
+      sendMessage('Why did our profit fall this month?');
     }
   }, [autoRunPrompt]);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [chatMessages]);
 
   const handleQueueDrafts = () => {
     if (!currentTaskRun?.proposedAction) return;
@@ -102,7 +187,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
     }));
 
     addApprovalItems(draftsToQueue);
-    setActionSuccessNotice(`3 email drafts added to Approvals Queue. Human review required before any simulation.`);
+    setActionSuccessNotice(`${draftsToQueue.length} email draft(s) added to Approvals Queue. Human review required before any simulation.`);
 
     setTimeout(() => {
       onNavigate('/approvals');
@@ -128,21 +213,61 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
             </h2>
           </div>
           <span style={{ fontSize: '12px', color: 'var(--muted)' }}>
-            Demo run • Sample analysis
+            Uses workspace records
           </span>
         </div>
 
         <p style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '16px' }}>
-          State an operational query or business goal. The system consults verified Pune ledger records, computes exact math, traces supporting evidence, and proposes human-gated actions.
+          Chat with your operations assistant. Answers use records stored in this workspace.
         </p>
 
-        {/* Input Bar */}
+        <div
+          aria-live="polite"
+          aria-busy={isRunning}
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+            maxHeight: '280px',
+            overflowY: 'auto',
+            padding: '12px',
+            marginBottom: '12px',
+            backgroundColor: 'var(--canvas)',
+            border: '1px solid var(--hairline)',
+            borderRadius: 'var(--radius-sm)',
+          }}
+        >
+          {chatMessages.map((message) => (
+            <div key={message.id} style={{
+              alignSelf: message.role === 'user' ? 'flex-end' : 'flex-start',
+              maxWidth: '85%',
+              padding: '10px 12px',
+              borderRadius: 'var(--radius-sm)',
+              backgroundColor: message.role === 'user' ? 'var(--evergreen-subtle)' : 'var(--surface)',
+              border: '1px solid var(--hairline)',
+              fontSize: '13px',
+              lineHeight: 1.5,
+              whiteSpace: 'pre-wrap',
+            }}>
+              <div>{message.text}</div>
+              {message.action && (
+                <button type="button" className="btn-secondary" style={{ marginTop: '8px', fontSize: '11px' }}
+                  onClick={() => {
+                    if (message.action) onNavigate(message.action.route);
+                  }}>
+                  {message.action.label}
+                </button>
+              )}
+            </div>
+          ))}
+          {isRunning && <div role="status" style={{ color: 'var(--muted)', fontSize: '12px' }}>Checking workspace records…</div>}
+          <div ref={chatEndRef} />
+        </div>
+
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (inputText.trim() && !isRunning) {
-              runTask(inputText.trim());
-            }
+            if (inputText.trim() && !isRunning) sendMessage(inputText.trim());
           }}
           style={{ display: 'flex', gap: '10px' }}
         >
@@ -151,7 +276,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
               type="text"
               value={inputText}
               onChange={(e) => setInputText(e.target.value)}
-              placeholder="e.g. Why did our profit fall this month?"
+              placeholder="Ask about profit, expenses, or receivables"
               className="input-text"
               style={{ paddingLeft: '32px', height: '40px', fontSize: '14px' }}
               disabled={isRunning}
@@ -167,22 +292,20 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
             style={{ height: '40px', padding: '0 20px', fontSize: '14px' }}
             disabled={isRunning || !inputText.trim()}
           >
-            {isRunning ? 'Verifying Records...' : 'Execute Task'}
+            {isRunning ? 'Checking…' : 'Send'}
           </button>
         </form>
 
-        {/* Quick Sample Prompts */}
-        <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        {hasFinancialRecords ? <div style={{ marginTop: '12px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <span style={{ fontSize: '11px', color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-            Quick Prompts:
+            Suggested requests:
           </span>
-          {samplePrompts.map((prompt) => (
+          {suggestedPrompts.map((prompt) => (
             <button
               key={prompt}
               type="button"
               onClick={() => {
-                setInputText(prompt);
-                runTask(prompt);
+                sendMessage(prompt);
               }}
               disabled={isRunning}
               className="btn-secondary"
@@ -191,7 +314,11 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
               {prompt}
             </button>
           ))}
-        </div>
+        </div> : (
+          <div className="empty-state" style={{ marginTop: '12px' }} role="status">
+            Add invoices or expenses to run a financial analysis.
+          </div>
+        )}
       </div>
 
       {/* Unsupported Query Warning */}
@@ -203,13 +330,13 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
           padding: '16px 20px',
         }}>
           <h4 style={{ color: 'var(--ochre-ink)', fontSize: '14px', fontWeight: 600, marginBottom: '6px' }}>
-            Prototype Scope Notice: Query Not Handled
+            Unable to run this request
           </h4>
           <p style={{ fontSize: '13px', color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
-            This educational prototype only executes deterministic local mock workflows for financial variance analysis, overdue receivables, follow-up email drafts, and quotations.
+            {unsupportedQuery}
           </p>
           <p style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '6px' }}>
-            Please try: &ldquo;Why did our profit fall this month?&rdquo; or select a prompt from the quick list above.
+            Add relevant workspace records or choose a supported operation.
           </p>
         </div>
       )}
@@ -258,13 +385,11 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {[
-              { id: '1', title: 'Read Sales Invoices for October and September 2026', desc: '18 invoices audited across current and previous cycles.' },
-              { id: '2', title: 'Compare Expense Ledger and Supplier Invoices', desc: 'Analyzed steel raw material hikes vs prior contracted rates.' },
-              { id: '3', title: 'Recalculate Revenue, Costs, Profit, and Product Margins', desc: 'Reconciled gross margin decline across primary machined parts.' },
-              { id: '4', title: 'Audit Overdue Receivables Against Agreed Payment Terms', desc: 'Identified ₹4.20L outstanding across 3 overdue accounts.' },
-              { id: '5', title: 'Verify Ledger Integrity and Formulate Plain Explanation', desc: 'Cross-checked math to ensure zero discrepancy across registers.' },
-            ].map((step, idx) => {
+            {(currentTaskRun?.steps.map((step) => ({
+              id: step.id,
+              title: step.title,
+              desc: step.description,
+            })) ?? plannedSteps).map((step, idx) => {
               const isDone = !isRunning || completedStepsCount > idx;
               const isCurrent = isRunning && completedStepsCount === idx;
 
@@ -302,9 +427,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                     <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink)' }}>
                       {step.title}
                     </div>
-                    <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
-                      {isCurrent ? 'Running verification against mock database...' : step.desc}
-                    </div>
+                    <div style={{ fontSize: '11px', color: 'var(--muted)' }}>{step.desc}</div>
                   </div>
 
                   {isCurrent && (
@@ -329,28 +452,34 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
               <div className="metric-value">{formatLakhs(currentTaskRun.summary.currentProfit, 2)}</div>
               <div className="metric-subtext">
                 <span>{formatRupees(currentTaskRun.summary.currentProfit)}</span>
-                <span style={{ color: 'var(--muted)' }}>• Oct 2026</span>
+                <span style={{ color: 'var(--muted)' }}>• Current period</span>
               </div>
             </div>
 
             <div className="metric-cell">
               <div className="metric-label">Operating Profit Change</div>
               <div className="metric-value" style={{ color: 'var(--terracotta)' }}>
-                {currentTaskRun.summary.profitChangePercent}%
+                {currentTaskRun.summary.previousProfit === 0
+                  ? currentTaskRun.summary.currentProfit === 0 ? '—' : 'New'
+                  : `${currentTaskRun.summary.profitChangePercent}%`}
               </div>
               <div className="metric-subtext">
                 <span>Prior: {formatLakhs(currentTaskRun.summary.previousProfit, 2)}</span>
-                <span style={{ color: 'var(--terracotta)', fontWeight: 600 }}>(-₹1,20,000)</span>
+                <span style={{ color: 'var(--muted)', fontWeight: 600 }}>
+                  ({formatRupees(currentTaskRun.summary.currentProfit - currentTaskRun.summary.previousProfit)})
+                </span>
               </div>
             </div>
 
             <div className="metric-cell">
-              <div className="metric-label">Raw Material Expense Surge</div>
+              <div className="metric-label">Raw Materials Change</div>
               <div className="metric-value" style={{ color: 'var(--terracotta)' }}>
-                +{currentTaskRun.summary.rawMaterialChangePercent}%
+                {currentTaskRun.summary.previousRawMaterials === 0
+                  ? currentTaskRun.summary.rawMaterialChangePercent === 0 ? '—' : 'New'
+                  : `${currentTaskRun.summary.rawMaterialChangePercent > 0 ? '+' : ''}${currentTaskRun.summary.rawMaterialChangePercent}%`}
               </div>
               <div className="metric-subtext">
-                <span>Steel billets & castings cost spike</span>
+                <span>Compared with the previous period</span>
               </div>
             </div>
 
@@ -360,7 +489,9 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                 {formatLakhs(currentTaskRun.summary.overdueAmount)}
               </div>
               <div className="metric-subtext">
-                <span style={{ color: 'var(--terracotta)', fontWeight: 600 }}>3 invoices overdue</span>
+                <span style={{ color: 'var(--terracotta)', fontWeight: 600 }}>
+                  {currentTaskRun.proposedAction?.impactedCount ?? 0} invoices overdue
+                </span>
               </div>
             </div>
           </div>
@@ -373,7 +504,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
             padding: '20px',
           }}>
             <h3 style={{ fontSize: '15px', fontWeight: 600, marginBottom: '8px' }}>
-              Root Cause Operational Analysis
+              Operating Performance Analysis
             </h3>
             <p style={{ fontSize: '14px', lineHeight: 1.6, color: 'var(--ink)' }}>
               {currentTaskRun.summary.explanation}
@@ -382,17 +513,17 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
             {/* Product Margins Comparison Table */}
             <div style={{ marginTop: '16px' }}>
               <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', marginBottom: '8px' }}>
-                Impacted Product Line Margins
+                Product Margins
               </div>
               <div className="data-table-container">
                 <table className="data-table">
                   <thead>
                     <tr>
                       <th>Product</th>
-                      <th className="num">September Margin</th>
-                      <th className="num">October Margin</th>
+                      <th className="num">Previous margin</th>
+                      <th className="num">Current margin</th>
                       <th className="num">Change</th>
-                      <th>Primary Cause</th>
+                      <th>Source</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -404,11 +535,12 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                         <td className="num" style={{ color: 'var(--terracotta)', fontWeight: 600 }}>
                           {pm.changePercentagePoints} pp
                         </td>
-                        <td style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                          Raw steel billets (EN8/EN19) procurement cost surge
-                        </td>
+                        <td style={{ fontSize: '12px', color: 'var(--muted)' }}>Workspace product record</td>
                       </tr>
                     ))}
+                    {currentTaskRun.summary.productMargins.length === 0 && (
+                      <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--muted)' }}>No product margin records available.</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -428,7 +560,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                   Sourced Business Evidence (Verified Records)
                 </h3>
                 <p style={{ fontSize: '12px', color: 'var(--muted)' }}>
-                  Click any evidence row to inspect underlying local records.
+                  Select a row to inspect its workspace record.
                 </p>
               </div>
               <span className="badge badge-neutral" style={{ fontSize: '11px' }}>
@@ -505,7 +637,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                     className="btn-primary"
                     style={{ padding: '8px 16px', fontSize: '13px' }}
                   >
-                    Draft 3 Follow-up Emails & Open Review &rarr;
+                    Draft {currentTaskRun.proposedAction.drafts.length} Follow-up Email(s) & Open Review &rarr;
                   </button>
                 </div>
               </div>
@@ -536,7 +668,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
                       {d.invoiceNumber} • {d.daysOverdue} days overdue
                     </div>
                     <div style={{ color: 'var(--ink-secondary)', marginTop: '6px', fontSize: '11px' }}>
-                      Contact: {d.contactPerson} ({d.email})
+                      Contact: {d.email ? `${d.contactPerson} (${d.email})` : d.contactPerson}
                     </div>
                   </div>
                 ))}
@@ -609,7 +741,7 @@ export const AssistantView: React.FC<AssistantViewProps> = ({
             </div>
 
             <div style={{ fontSize: '11px', color: 'var(--muted)', lineHeight: 1.5 }}>
-              Deterministic traceability verified from Sahyadri Precision Works synthetic Pune ledger records. All records reconcile against headline financial metrics.
+              Evidence is drawn from records stored in this workspace.
             </div>
           </div>
 
